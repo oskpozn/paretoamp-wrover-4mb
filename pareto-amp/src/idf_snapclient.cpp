@@ -10,6 +10,7 @@
 
 #include "snapcast_protocol.h"
 #include "audio_engine.h"
+#include "idf_audio_arbitrator.h"
 #include "idf_voice_feedback.h"
 #include "idf_identity.h"
 #include "idf_config_manager.h"
@@ -34,8 +35,9 @@ bool Snapclient::connect(const char* host, uint16_t port) {
   disconnect();
   if (!host || host[0] == '\0') return false;
 
-  sock_ = socket(AF_INET, SOCK_STREAM, 0);
-  if (sock_ < 0) return false;
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return false;
+  sock_.store(fd, std::memory_order_release);
 
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -58,6 +60,7 @@ bool Snapclient::connect(const char* host, uint16_t port) {
   // buffer undershoot on the ESP32 side.
   int one = 1;
   setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  setsockopt(sock_, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
 
   // tick() uses BLOCKING recv() so the task sleeps between frames and LwIP
   // wakes it the instant bytes arrive (no 10 ms polling latency). The timeout
@@ -130,11 +133,19 @@ bool Snapclient::sendHello() {
 }
 
 void Snapclient::disconnect() {
-  if (sock_ >= 0) {
-    close(sock_);
-    sock_ = -1;
+  const int fd = sock_.exchange(-1, std::memory_order_acq_rel);
+  if (fd >= 0) {
+    shutdown(fd, SHUT_RDWR);
+    close(fd);
   }
-  connected_ = false;
+  connected_.store(false, std::memory_order_release);
+}
+
+void Snapclient::requestDisconnect() {
+  const int fd = sock_.load(std::memory_order_acquire);
+  if (fd >= 0) {
+    shutdown(fd, SHUT_RDWR);
+  }
 }
 
 // Parse a ServerSettings JSON payload and push volume/mute into the engine.
@@ -275,8 +286,11 @@ void Snapclient::tick() {
       ts_consumed = geelen::SNAPCAST_WIRE_CHUNK_TS_SIZE;
     }
     // Single source of truth for "voice prompt owns the ring": gate on it so
-    // WireChunks don't splice into the middle of "Snapcast mode" / mode-clip.
-    if (!geelen_idf::voiceFeedbackActive()) {
+    // WireChunks don't splice into the middle of "Snapcast mode" / mode-clip,
+    // and check the audio arbitrator so a preempted Snapclient never writes
+    // trailing PCM into AirPlay/DLNA's ring buffer.
+    if (!geelen_idf::voiceFeedbackActive() &&
+        arbitrator().canFeed(ArbOwner::Snapclient)) {
       engine_->feedPCM(buf_ + off, (size_t)n - off);
     }
   }

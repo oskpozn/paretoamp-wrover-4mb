@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 
@@ -21,8 +22,9 @@ class Snapclient {
   // ServerSettings / CodecHeader / WireChunks and the stream stays silent.
   bool connect(const char* host, uint16_t port);
   void disconnect();
+  void requestDisconnect();
   void tick();
-  bool isConnected() const { return connected_; }
+  bool isConnected() const { return connected_.load(std::memory_order_acquire); }
 
  private:
   // Send a Snapcast Hello (message_type::kHello = 5). Called once per
@@ -35,8 +37,8 @@ class Snapclient {
   // Silently ignores malformed JSON / unknown fields.
   void applyServerSettings(const char* json, size_t len);
 
-  bool connected_{false};
-  int sock_{-1};
+  std::atomic<bool> connected_{false};
+  std::atomic<int> sock_{-1};
   geelen::AudioEngine* engine_{nullptr};
 
   // Cached volume so muted->unmuted restores the slider value without needing

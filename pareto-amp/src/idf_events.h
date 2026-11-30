@@ -73,6 +73,9 @@ typedef enum {
   EV_USB_STREAMING,
   EV_USB_STOPPED,
 
+  // Unified Audio Arbitrator grace timer expiry (S3 Network mode).
+  EV_ARB_GRACE_EXPIRED,
+
   // Sentinel — keep last so handlers can range-check for forward compat.
   EV_COUNT_,
 } geelen_event_id_t;

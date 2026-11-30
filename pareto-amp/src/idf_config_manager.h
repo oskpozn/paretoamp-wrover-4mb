@@ -4,7 +4,7 @@
 // ESP-IDF ConfigManager (NVS + esp_littlefs).
 //
 // Post-refactor state:
-//   - AudioSource: Bluetooth / Network / Dlna / TestTone / Usb (S3 UAC)
+//   - AudioSource: Bluetooth / Network / Dlna / TestTone / Usb / AirPlay
 //   - Per-channel volume (vol_l / vol_r) + muted.
 //   - StereoMode + channel enables.
 //   - **Single-layer** parametric EQ, up to `geelen::EQ_MAX_BANDS` (=15)
@@ -75,6 +75,8 @@ enum class AudioSource : uint8_t {
   Dlna = 2,      // Phase 9: native DLNA renderer
   TestTone = 3,  // Built-in sine / test signal (reboot to enter/exit)
   Usb = 4,       // S3 UAC playback gadget (HAL_HAS_USB_AUDIO); WROVER migrates away
+  AirPlay = 5,   // S3 native AirPlay 1 (RAOP) receiver (HAL_HAS_AIRPLAY)
+  Spotify = 6,   // Native Spotify Connect (cspot) receiver (HAL_HAS_SPOTIFY)
 };
 
 enum class HeadroomMode : uint8_t { Auto = 0, Manual = 1 };
@@ -135,6 +137,7 @@ struct Config {
 
   char dev_name[DEV_NAME_MAX];
   bool dlna_on;
+  bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA auto-switch (S3)
   bool voice_feedback;  // spoken SPIFFS prompts (mode / Wi‑Fi / BT)
   WifiPsMode wifi_ps;   // Phase 5: Wi-Fi power-save selector
 };
@@ -240,6 +243,9 @@ class ConfigManager {
 
   bool getDlnaEnabled() const { return config_.dlna_on; }
   void setDlnaEnabled(bool on);
+
+  bool getAutoSwitchEnabled() const { return config_.auto_switch_enabled; }
+  void setAutoSwitchEnabled(bool on);
 
   bool getVoiceFeedbackEnabled() const { return config_.voice_feedback; }
   void setVoiceFeedbackEnabled(bool on);

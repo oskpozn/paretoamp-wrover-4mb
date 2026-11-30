@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Geelen Audio contributors
+//
+// Unified in-place Audio Arbitrator (Network mode).
+//
+// Coordinates AudioEngine ownership among Snapclient (default), AirPlay 1,
+// DLNA, and Spotify Connect without rebooting, including an 8-second grace
+// timer before resuming Snapclient after playback stops.
+
+#pragma once
+
+#include <cstdint>
+#include "sdkconfig.h"
+
+namespace geelen {
+class AudioEngine;
+}
+
+namespace geelen_idf {
+
+class ConfigManager;
+
+enum class ArbOwner : uint8_t {
+  Snapclient = 0,
+  AirPlay = 1,
+  DLNA = 2,
+  Spotify = 3,
+};
+
+enum class ArbState : uint8_t {
+  Snapclient = 0,
+  AirPlay = 1,
+  DLNA = 2,
+  Spotify = 3,
+  GraceWait = 4,
+};
+
+struct ArbHooks {
+  void (*stop_snapclient)() = nullptr;
+  void (*stop_airplay_session)() = nullptr;
+  void (*set_airplay_enabled)(bool en) = nullptr;
+  void (*stop_dlna_playback)() = nullptr;
+  void (*stop_spotify_session)() = nullptr;
+  void (*set_spotify_enabled)(bool en) = nullptr;
+};
+
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
+
+class AudioArbitrator {
+ public:
+  void init(geelen::AudioEngine* engine, ConfigManager* cfg, const ArbHooks& hooks);
+  bool isActive() const;
+
+  void setEnabled(bool en);
+  bool isEnabled() const;
+
+  bool requestOwnership(ArbOwner requester);
+  void releaseOwnership(ArbOwner releaser);
+
+  bool canFeed(ArbOwner caller) const;
+  bool isSnapclientPaused() const;
+
+  ArbOwner currentOwner() const;
+  ArbState currentState() const;
+  const char* stateName() const;
+};
+
+AudioArbitrator& arbitrator();
+
+#else
+
+class AudioArbitrator {
+ public:
+  void init(geelen::AudioEngine*, ConfigManager*, const ArbHooks&) {}
+  bool isActive() const { return false; }
+  void setEnabled(bool) {}
+  bool isEnabled() const { return false; }
+  bool requestOwnership(ArbOwner r) { return r == ArbOwner::Snapclient; }
+  void releaseOwnership(ArbOwner) {}
+  bool canFeed(ArbOwner) const { return true; }
+  bool isSnapclientPaused() const { return false; }
+  ArbOwner currentOwner() const { return ArbOwner::Snapclient; }
+  ArbState currentState() const { return ArbState::Snapclient; }
+  const char* stateName() const { return "snapclient"; }
+};
+
+inline AudioArbitrator& arbitrator() {
+  static AudioArbitrator s_stub;
+  return s_stub;
+}
+
+#endif
+
+}  // namespace geelen_idf

@@ -22,6 +22,12 @@
 #include "idf_snapclient.h"
 #include "esp_timer.h"
 #include "idf_a2dp_sink.h"
+#if CONFIG_BT_ENABLED
+#include "esp_bt.h"
+#endif
+#include "idf_airplay.h"
+#include "idf_spotify.h"
+#include "idf_audio_arbitrator.h"
 #include "idf_usb_audio.h"
 #include "idf_cpu_sampler.h"
 #include "idf_logs.h"
@@ -370,6 +376,11 @@ static void configure_uart_log_levels() {
   esp_log_level_set("httpd_sess", ESP_LOG_WARN);
   esp_log_level_set("esp_netif_lwip", ESP_LOG_WARN);
   esp_log_level_set("event", ESP_LOG_WARN);
+  esp_log_level_set("raop", ESP_LOG_INFO);
+  esp_log_level_set("raop-rtp", ESP_LOG_INFO);
+  esp_log_level_set("raop-util", ESP_LOG_INFO);
+  esp_log_level_set("raop-alac", ESP_LOG_INFO);
+  esp_log_level_set("airplay", ESP_LOG_INFO);
 }
 
 // PSRAM-backed cJSON allocators. Every /api/* JSON handler builds a cJSON
@@ -415,6 +426,12 @@ extern "C" void app_main(void) {
   // still drive the firmware.
   geelen_idf::supervisorBegin();
   g_cfg.begin();
+#if CONFIG_BT_ENABLED
+  if (g_cfg.getAudioSource() != geelen_idf::AudioSource::Bluetooth) {
+    const esp_err_t bt_rel = esp_bt_mem_release(ESP_BT_MODE_BTDM);
+    ESP_LOGI("geelen", "Released unused BT DRAM (%s)", esp_err_to_name(bt_rel));
+  }
+#endif
   geelen_idf::identityInit(&g_cfg);
   // Bring up the Mode Manager once the config is loaded so its log line
   // shows the persisted source. No producers are wired through it yet
@@ -496,7 +513,14 @@ extern "C" void app_main(void) {
   // waiting here — on cold boot without saved credentials this runs
   // before netif has an IP and send_alive_burst() then spews a useless
   // 0.0.0.0 LOCATION until the next announce interval.
-  if (g_cfg.getDlnaEnabled() && src != geelen_idf::AudioSource::TestTone) {
+#if !CONFIG_IDF_TARGET_ESP32 && (HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY)
+  const bool auto_dlna =
+      (src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled();
+#else
+  const bool auto_dlna = false;
+#endif
+  if ((g_cfg.getDlnaEnabled() || src == geelen_idf::AudioSource::Dlna || auto_dlna) &&
+      src != geelen_idf::AudioSource::TestTone) {
     geelen_idf::dlna::start((httpd_handle_t)g_http.nativeHandle(), &g_cfg);
   }
 
@@ -577,6 +601,26 @@ extern "C" void app_main(void) {
       geelen_idf::testToneStart(&g_engine, &g_cfg);
     }
   } else if (src == geelen_idf::AudioSource::Network) {
+#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
+    geelen_idf::ArbHooks arb_hooks{};
+    arb_hooks.stop_snapclient = []() { g_snap.requestDisconnect(); };
+    arb_hooks.stop_airplay_session = &geelen_idf::airplayStopSession;
+    arb_hooks.set_airplay_enabled = &geelen_idf::airplaySetEnabled;
+    arb_hooks.stop_dlna_playback = &geelen_idf::dlna::stopPlayback;
+    arb_hooks.stop_spotify_session = &geelen_idf::spotifyStopSession;
+    arb_hooks.set_spotify_enabled = &geelen_idf::spotifySetEnabled;
+    geelen_idf::arbitrator().init(&g_engine, &g_cfg, arb_hooks);
+#if HAL_HAS_AIRPLAY
+    if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {
+      ESP_LOGW("geelen", "AirPlay background listener failed to start");
+    }
+#endif
+#if HAL_HAS_SPOTIFY
+    if (!geelen_idf::spotifyStart(&g_engine, &g_cfg)) {
+      ESP_LOGW("geelen", "Spotify Connect background listener failed to start");
+    }
+#endif
+#endif
     if (snap_on) {
       ESP_LOGI("geelen", "Snapclient loop starting -> %s:%u", host,
                (unsigned)g_cfg.getSnapcastPort());
@@ -591,37 +635,38 @@ extern "C" void app_main(void) {
     // Snapclient task:
     //
     //   while (true):
-    //     if not connected: read host/port from NVS, try to connect, back off
+    //     if paused by arbitrator: disconnect (with cooldown) and wait
+    //     if not connected: read host/port from NVS, enforce 3s cooldown, connect
     //     else:             tick() — blocks in recv() until bytes arrive
-    //
-    // Pinned to Core 1 (alongside audio_task) on purpose. Core 0 runs WiFi,
-    // BT, and LwIP at priority 22–23; leaving Snap there caused the task to
-    // get preempted for tens of ms at a time, the TCP socket buffer filled
-    // up, the RX window closed, snapserver backed off, and the audio ring
-    // ran dry. Core 1 has no WiFi/BT tasks so Snap runs the moment LwIP
-    // signals data-ready. Priority 5 is below audio_task (20) so it cannot
-    // starve I2S.
-    //
-    // tick() now uses blocking recv() (see idf_snapclient.cpp). This removes
-    // the old 10 ms poll latency: the task sleeps between frames and wakes
-    // immediately when a WireChunk arrives. No inner vTaskDelay needed —
-    // blocking recv() yields CPU to IDLE1 while we're asleep.
-    //
-    // Putting the connect inside the task avoids two foot-guns we used to
-    // hit with a one-shot g_snap.connect() in app_main:
-    //   1. Boot race — the old code dialed ~60 ms after `STA got IP`, before
-    //      ARP / routes had warmed up, and if that single SYN failed the
-    //      client was silent forever. Now we just retry every 2 s.
-    //   2. UI-saved host was never applied — POST /api/snapcast updated NVS
-    //      but nothing re-read it. Now the task re-reads NVS on every
-    //      reconnect, and the HTTP handler calls g_snap.disconnect() after
-    //      a successful save (which also wakes our blocked recv) so the new
-    //      host is picked up within ~1 s.
     xTaskCreatePinnedToCore(
         [](void*) {
           char h[geelen_idf::SNAPCAST_HOST_MAX];
+          bool was_connected = false;
+          int64_t last_disconnect_ms = 0;
           while (true) {
+            if (geelen_idf::arbitrator().isSnapclientPaused()) {
+              if (g_snap.isConnected()) {
+                g_snap.disconnect();
+              }
+              if (was_connected) {
+                was_connected = false;
+                last_disconnect_ms = esp_timer_get_time() / 1000LL;
+              }
+              vTaskDelay(pdMS_TO_TICKS(100));
+              continue;
+            }
             if (!g_snap.isConnected()) {
+              if (was_connected) {
+                was_connected = false;
+                last_disconnect_ms = esp_timer_get_time() / 1000LL;
+              }
+              if (last_disconnect_ms != 0) {
+                const int64_t now_ms = esp_timer_get_time() / 1000LL;
+                if (now_ms - last_disconnect_ms < 3000) {
+                  vTaskDelay(pdMS_TO_TICKS(200));
+                  continue;
+                }
+              }
               g_cfg.getSnapcastHost(h, sizeof(h));
               if (h[0] == '\0') {
                 vTaskDelay(pdMS_TO_TICKS(1000));
@@ -629,17 +674,29 @@ extern "C" void app_main(void) {
               }
               const uint16_t p = g_cfg.getSnapcastPort();
               if (!g_snap.connect(h, p)) {
+                last_disconnect_ms = esp_timer_get_time() / 1000LL;
                 ESP_LOGW("geelen",
-                         "Snap connect to %s:%u failed, retrying in 2 s", h,
+                         "Snap connect to %s:%u failed, retrying in 3 s", h,
                          (unsigned)p);
-                vTaskDelay(pdMS_TO_TICKS(2000));
+                vTaskDelay(pdMS_TO_TICKS(200));
                 continue;
               }
+              was_connected = true;
             }
             g_snap.tick();
           }
         },
         "snap", 4096, nullptr, 5, nullptr, 1);
+  } else if (src == geelen_idf::AudioSource::AirPlay) {
+    ESP_LOGI("geelen", "AirPlay 1 (RAOP) mode starting");
+    if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {
+      ESP_LOGW("geelen", "AirPlay failed to start");
+    }
+  } else if (src == geelen_idf::AudioSource::Spotify) {
+    ESP_LOGI("geelen", "Spotify Connect mode starting");
+    if (!geelen_idf::spotifyStart(&g_engine, &g_cfg)) {
+      ESP_LOGW("geelen", "Spotify Connect failed to start");
+    }
   }
 
   // No tone fallback in normal operation. When no active source is configured/running,

@@ -354,11 +354,48 @@ export default function Overview({ api, navigate, toast }) {
     ${state.mode === "snapclient" || state.source === 1
       ? html`
         <div class="card" style="margin-top:var(--sp-4)">
-          <div class="card__title">Snapcast</div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3);">
+            <div class="card__title">Snapcast</div>
+            ${(state.supports_airplay || state.supports_spotify) && state.active_owner
+              ? html`<span class=${"pill " + (state.active_owner === "airplay" || state.active_owner === "dlna" || state.active_owner === "spotify" ? "pill--ok" : state.active_owner === "grace" ? "pill--warn" : "")}>
+                  ${state.active_owner === "snapclient"
+                    ? "Snapcast"
+                    : state.active_owner === "airplay"
+                      ? "AirPlay active"
+                      : state.active_owner === "dlna"
+                        ? "DLNA active"
+                        : state.active_owner === "spotify"
+                          ? "Spotify active"
+                          : "Grace wait (8 s)"}
+                </span>`
+              : ""}
+          </div>
           <dl class="kv" style="margin-top:var(--sp-3)">
             <dt>Host</dt><dd>${state.snapcast?.host || "(not set)"}</dd>
             <dt>Port</dt><dd>${state.snapcast?.port ?? 1704}</dd>
           </dl>
+          ${(state.supports_airplay || state.supports_spotify)
+            ? html`
+              <label style="display:flex; align-items:center; gap: var(--sp-3); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line);">
+                <span class="switch">
+                  <input
+                    type="checkbox"
+                    checked=${state.auto_switch !== false}
+                    onChange=${async (e) => {
+                      const next = e.target.checked;
+                      try {
+                        await api.setAutoSwitch(next);
+                        toast && toast(next ? "Auto-switch enabled" : "Auto-switch disabled", "ok");
+                      } catch (err) {
+                        toast && toast(String(err), "err");
+                      }
+                    }}
+                  />
+                  <span class="switch__slider"></span>
+                </span>
+                <span>Auto-switch from Snapclient to AirPlay or Spotify</span>
+              </label>`
+            : ""}
         </div>`
       : ""}
   `;

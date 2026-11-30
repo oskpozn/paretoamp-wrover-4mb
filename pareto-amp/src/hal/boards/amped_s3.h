@@ -29,9 +29,9 @@
 // ---- I2S (audio output) ---------------------------------------------------
 // Placeholders (S3-DevKitC-1 defaults). Confirm on the Amped-S3 schematic once
 // hardware exists.
-#define HAL_PIN_I2S_BCK  GPIO_NUM_5
+#define HAL_PIN_I2S_BCK  GPIO_NUM_6
 #define HAL_PIN_I2S_WS   GPIO_NUM_4
-#define HAL_PIN_I2S_DATA GPIO_NUM_6
+#define HAL_PIN_I2S_DATA GPIO_NUM_5
 
 // ---- Amplifier enable ----------------------------------------------------
 #define HAL_HAS_AMP_EN    1
@@ -59,4 +59,7 @@
 // Same 10-band ganged software PEQ as Amped-WROVER. No Unlink (docs/eq.md).
 #define HAL_EQ_MAX_BANDS_ACTIVE 10
 
-#define HAL_HAS_ENCODER 0
+#define HAL_HAS_ENCODER 1
+#define HAL_PIN_ENC_A   GPIO_NUM_12
+#define HAL_PIN_ENC_B   GPIO_NUM_13
+#define HAL_PIN_ENC_SW  GPIO_NUM_14

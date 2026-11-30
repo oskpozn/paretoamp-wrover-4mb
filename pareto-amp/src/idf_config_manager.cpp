@@ -4,6 +4,8 @@
 // ESP-IDF ConfigManager implementation (NVS + esp_littlefs).
 
 #include "idf_config_manager.h"
+#include "idf_airplay.h"
+#include "idf_spotify.h"
 #include "idf_identity.h"
 #include "hal/hal_board.h"
 
@@ -79,6 +81,7 @@ static const char* NVS_KEY_BT_WIPE       = "bt_wipe";
 static const char* NVS_KEY_STA_MAC       = "sta_mac";
 static const char* NVS_KEY_BT_MAC        = "bt_mac";
 static const char* NVS_KEY_DLNA_ON       = "dlna_on";
+static const char* NVS_KEY_AUTO_SW       = "auto_sw";
 static const char* NVS_KEY_VOICE_FB     = "voice_fb";
 static const char* NVS_KEY_WIFI_PS      = "wifi_ps";
 static const char* NVS_KEY_TT_FREQ     = "tt_freq";
@@ -240,6 +243,7 @@ void ConfigManager::loadDefaults() {
   memset(sta_mac_, 0, sizeof(sta_mac_));
   memset(bt_mac_, 0, sizeof(bt_mac_));
   config_.dlna_on = false;
+  config_.auto_switch_enabled = true;
   config_.voice_feedback = true;
   config_.wifi_ps = WifiPsMode::None;
 
@@ -549,6 +553,7 @@ bool ConfigManager::load() {
   }
 
   config_.dlna_on = nvsGetBool(h, NVS_KEY_DLNA_ON, false);
+  config_.auto_switch_enabled = nvsGetBool(h, NVS_KEY_AUTO_SW, true);
   config_.voice_feedback = nvsGetBool(h, NVS_KEY_VOICE_FB, true);
   if (nvs_get_u8(h, NVS_KEY_WIFI_PS, &tmp8) == ESP_OK && tmp8 <= 2u) {
     config_.wifi_ps = (WifiPsMode)tmp8;
@@ -559,12 +564,20 @@ bool ConfigManager::load() {
   uint8_t src = 0;
   bool source_needs_migration = false;
   if (nvs_get_u8(h, NVS_KEY_SOURCE, &src) == ESP_OK) {
-    if (src > (uint8_t)AudioSource::Usb) {
+    if (src > (uint8_t)AudioSource::Spotify) {
       ESP_LOGW(TAG, "Migrating unknown audio source %u -> Bluetooth", (unsigned)src);
       audio_source_ = AudioSource::Bluetooth;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::Usb && !HAL_HAS_USB_AUDIO) {
       ESP_LOGW(TAG, "USB audio source not supported on this board; migrating to Bluetooth");
+      audio_source_ = AudioSource::Bluetooth;
+      source_needs_migration = true;
+    } else if (src == (uint8_t)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) {
+      ESP_LOGW(TAG, "AirPlay source not supported on this board; migrating to Bluetooth");
+      audio_source_ = AudioSource::Bluetooth;
+      source_needs_migration = true;
+    } else if (src == (uint8_t)AudioSource::Spotify && !HAL_HAS_SPOTIFY) {
+      ESP_LOGW(TAG, "Spotify source not supported on this board; migrating to Bluetooth");
       audio_source_ = AudioSource::Bluetooth;
       source_needs_migration = true;
     } else {
@@ -700,6 +713,7 @@ bool ConfigManager::save() {
       nvs_erase_key(h, NVS_KEY_BT_MAC);
     }
     nvs_set_u8(h, NVS_KEY_DLNA_ON, config_.dlna_on ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_AUTO_SW, config_.auto_switch_enabled ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_VOICE_FB, config_.voice_feedback ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_WIFI_PS, (uint8_t)config_.wifi_ps);
   }
@@ -943,6 +957,12 @@ void ConfigManager::setAudioSource(AudioSource s) {
 #if !HAL_HAS_USB_AUDIO
   if (s == AudioSource::Usb) s = AudioSource::Bluetooth;
 #endif
+#if !HAL_HAS_AIRPLAY
+  if (s == AudioSource::AirPlay) s = AudioSource::Bluetooth;
+#endif
+#if !HAL_HAS_SPOTIFY
+  if (s == AudioSource::Spotify) s = AudioSource::Bluetooth;
+#endif
   audio_source_ = s;
   markDirtyNet();
 }
@@ -1088,6 +1108,11 @@ void ConfigManager::clearBtMacOverride() {
 
 void ConfigManager::setDlnaEnabled(bool on) {
   config_.dlna_on = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setAutoSwitchEnabled(bool on) {
+  config_.auto_switch_enabled = on;
   markDirtyNet();
 }
 

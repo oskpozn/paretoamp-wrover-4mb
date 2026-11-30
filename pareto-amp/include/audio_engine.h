@@ -46,8 +46,8 @@ constexpr size_t RING_BUF_BYTES = RING_BUF_SAMPLES * sizeof(int16_t) * 2;
 
 /** PCM buffered before first I2S chunk. 1 s made voice/boot clips wait too long
  *  for first sound; 500 ms is still ample for A2DP/DLNA jitter on this ring. */
-constexpr uint32_t AUDIO_PREFILL_MS = 500;
-constexpr uint32_t AUDIO_LOW_WATER_MS = 300;
+constexpr uint32_t AUDIO_PREFILL_MS = 750;
+constexpr uint32_t AUDIO_LOW_WATER_MS = 150;
 
 class AudioEngine {
  public:
@@ -79,6 +79,9 @@ class AudioEngine {
 
   void feedPCM(const uint8_t* data, size_t len_bytes);
   bool process();
+  void flush();
+  void setPrefillConfig(uint32_t prefill_ms, uint32_t low_water_ms);
+  uint32_t prefillMs() const { return prefill_ms_.load(std::memory_order_relaxed); }
 
   bool isRunning() const { return running_; }
   /** True while `process()` is actively draining the ring to I2S — i.e. past
@@ -139,10 +142,13 @@ class AudioEngine {
   bool running_;
   void* i2s_tx_handle_;
   /** Serializes multiple PCM producers (A2DP, Snapcast, MP3, voice) against
-   *  each other. The I2S consumer never takes this mutex — it uses the
-   *  lock-free SPSC head/tail atomics. */
+   *  each other and against `flush()` / `process()` ring pointer updates.
+   *  The I2S write path never holds this mutex. */
   void* producer_mutex_{nullptr};
   EqBackend eq_backend_{EqBackend::Software};
+
+  std::atomic<uint32_t> prefill_ms_{AUDIO_PREFILL_MS};
+  std::atomic<uint32_t> low_water_ms_{AUDIO_LOW_WATER_MS};
 
   /** Atomic so producers (`AudioEngine::isOutputActive()` callers on other
    *  tasks) can observe the prefill→playing transition without taking

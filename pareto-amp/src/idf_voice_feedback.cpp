@@ -294,8 +294,10 @@ void voiceFeedbackScheduleBoot() {
     case AudioSource::Network:   mode_clip = VOICE_CLIP_SNAPCAST_MODE; break;
     case AudioSource::Dlna:      mode_clip = VOICE_CLIP_DLNA_MODE; break;
     case AudioSource::Usb:       mode_clip = VOICE_CLIP_USB_MODE; break;
+    case AudioSource::AirPlay:
+    case AudioSource::Spotify:
     case AudioSource::TestTone:
-      // Test-tone has no spoken mode clip — the Wi-Fi clip alone marks
+      // No separate spoken mode clip — the Wi-Fi clip alone marks
       // "boot pair done".
       break;
   }

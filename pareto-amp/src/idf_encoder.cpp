@@ -165,7 +165,7 @@ void encoderBegin(ConfigManager* cfg) {
                     (1ULL << (unsigned)HAL_PIN_ENC_B) |
                     (1ULL << (unsigned)HAL_PIN_ENC_SW);
   io.mode = GPIO_MODE_INPUT;
-  io.pull_up_en = GPIO_PULLUP_DISABLE;
+  io.pull_up_en = GPIO_PULLUP_ENABLE;
   io.pull_down_en = GPIO_PULLDOWN_DISABLE;
   io.intr_type = GPIO_INTR_DISABLE;
   esp_err_t err = gpio_config(&io);
@@ -175,7 +175,8 @@ void encoderBegin(ConfigManager* cfg) {
   }
 
   BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(
-      &encoder_task, "encoder", 3072, nullptr, 4, &s_task, 0, MALLOC_CAP_SPIRAM);
+      &encoder_task, "encoder", 3072, nullptr, 4, &s_task, 0,
+      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (ok != pdPASS) {
     ESP_LOGE(TAG, "task create failed");
     s_task = nullptr;

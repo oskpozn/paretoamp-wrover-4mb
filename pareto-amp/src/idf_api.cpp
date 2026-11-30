@@ -16,6 +16,10 @@
 #include "idf_mode_manager.h"
 #include "idf_identity.h"
 #include "idf_a2dp_sink.h"
+#include "idf_airplay.h"
+#include "idf_spotify.h"
+#include "idf_audio_arbitrator.h"
+#include "idf_dlna.h"
 #include "idf_usb_audio.h"
 
 #include "esp_http_server.h"
@@ -245,6 +249,8 @@ static const char* modeName(AudioSource s) {
     case AudioSource::Dlna:      return "dlna";
     case AudioSource::TestTone:  return "test_tone";
     case AudioSource::Usb:       return "usb";
+    case AudioSource::AirPlay:   return "airplay";
+    case AudioSource::Spotify:   return "spotify";
   }
   return "bluetooth";
 }
@@ -262,6 +268,14 @@ static bool parseModeName(const char* s, AudioSource* out) {
   }
   if (!strcmp(s, "usb") || !strcmp(s, "uac")) {
     *out = AudioSource::Usb;
+    return true;
+  }
+  if (!strcmp(s, "airplay") || !strcmp(s, "raop")) {
+    *out = AudioSource::AirPlay;
+    return true;
+  }
+  if (!strcmp(s, "spotify") || !strcmp(s, "cspot")) {
+    *out = AudioSource::Spotify;
     return true;
   }
   return false;
@@ -409,6 +423,11 @@ cJSON* buildStateJson(ConfigManager* cfg) {
 
   cJSON_AddStringToObject(root, "mode", modeName(cfg->getAudioSource()));
   cJSON_AddBoolToObject(root, "supports_usb", HAL_HAS_USB_AUDIO ? true : false);
+  cJSON_AddBoolToObject(root, "supports_airplay", HAL_HAS_AIRPLAY ? true : false);
+  cJSON_AddBoolToObject(root, "supports_spotify", HAL_HAS_SPOTIFY ? true : false);
+  cJSON_AddBoolToObject(root, "auto_switch", cfg->getAutoSwitchEnabled());
+  cJSON_AddStringToObject(root, "active_owner",
+                          arbitrator().isActive() ? arbitrator().stateName() : modeName(cfg->getAudioSource()));
   cJSON_AddBoolToObject(root, "voice_feedback", cfg->getVoiceFeedbackEnabled());
 
   // Monotonic version, useful as an ETag analogue and so SPA clients can
@@ -828,12 +847,22 @@ static esp_err_t handle_post_mode(httpd_req_t* req) {
   if (!mode || !parseModeName(mode, &next)) {
     cJSON_Delete(body);
     return send_err_json(req, HTTPD_400_BAD_REQUEST,
-                         "mode must be one of bluetooth|snapclient|dlna|test_tone|usb");
+                         "mode must be one of bluetooth|snapclient|dlna|test_tone|usb|airplay|spotify");
   }
   if (next == AudioSource::Usb && !HAL_HAS_USB_AUDIO) {
     cJSON_Delete(body);
     return send_err_json(req, HTTPD_400_BAD_REQUEST,
                          "usb mode requires native USB (Amped-S3 / Louder-S3)");
+  }
+  if (next == AudioSource::AirPlay && !HAL_HAS_AIRPLAY) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST,
+                         "airplay mode requires ESP32-S3");
+  }
+  if (next == AudioSource::Spotify && !HAL_HAS_SPOTIFY) {
+    cJSON_Delete(body);
+    return send_err_json(req, HTTPD_400_BAD_REQUEST,
+                         "spotify mode is not supported on this board");
   }
   AudioSource prev = cfg->getAudioSource();
   cfg->setAudioSource(next);
@@ -930,6 +959,36 @@ static esp_err_t handle_post_dlna(httpd_req_t* req) {
   cJSON_AddBoolToObject(rj, "enabled", enabled);
   char dn[DEV_NAME_MAX]; cfg->getDeviceName(dn, sizeof(dn));
   cJSON_AddStringToObject(rj, "name", dn);
+  return send_json(req, rj);
+}
+
+// ---- /api/autoswitch ------------------------------------------------------
+
+static esp_err_t handle_post_autoswitch(httpd_req_t* req) {
+  auto* cfg = (ConfigManager*)req->user_ctx;
+  if (!cfg) return send_err_json(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no cfg");
+
+  cJSON* body = parse_body(req);
+  if (!body) return ESP_FAIL;
+
+  const bool enabled = jbool(body, "enabled", cfg->getAutoSwitchEnabled());
+  cJSON_Delete(body);
+
+  cfg->setAutoSwitchEnabled(enabled);
+  cfg->save();
+  arbitrator().setEnabled(enabled);
+#if !CONFIG_IDF_TARGET_ESP32 && (HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY)
+  if (enabled && cfg->getAudioSource() == AudioSource::Network) {
+    dlna::start(req->handle, cfg);
+  }
+#endif
+
+  ESP_LOGI(TAG, "Auto-switch=%s (active_owner=%s)",
+           enabled ? "enabled" : "disabled", arbitrator().stateName());
+
+  cJSON* rj = cJSON_CreateObject();
+  cJSON_AddBoolToObject(rj, "enabled", enabled);
+  cJSON_AddStringToObject(rj, "active_owner", arbitrator().stateName());
   return send_json(req, rj);
 }
 
@@ -1982,6 +2041,7 @@ void registerApiHandlers(void* server_handle, ConfigManager* cfg) {
   reg("/api/mode",               HTTP_POST,   handle_post_mode);
   reg("/api/snapcast",           HTTP_POST,   handle_post_snapcast);  // Overrides legacy form handler; JSON-only.
   reg("/api/dlna",               HTTP_POST,   handle_post_dlna);
+  reg("/api/autoswitch",         HTTP_POST,   handle_post_autoswitch);
   reg("/api/voice-feedback",     HTTP_POST,   handle_post_voice_feedback);
   reg("/api/device-name",        HTTP_POST,   handle_post_device_name);
   reg("/api/identity",           HTTP_GET,    handle_get_identity);

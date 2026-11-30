@@ -5,17 +5,19 @@
 //   - snapclient: Snapcast client, configurable host/port    (ordinal 1)
 //   - dlna      : Native UPnP/AV renderer, configurable name (ordinal 2)
 //   - usb       : UAC playback gadget (S3 only, supports_usb) (ordinal 4)
+//   - airplay   : Native AirPlay 1 (RAOP) receiver           (ordinal 5)
+//   - spotify   : Native Spotify Connect (cspot) receiver      (ordinal 6)
 //
 // Every card renders a "Select" CTA plus the mode's own inline settings.
 // Changing the active mode reboots the device so the firmware can rebuild its
-// task graph (BT stack, Snapclient, DLNA, test-tone generator).
+// task graph (BT stack, Snapclient, DLNA, AirPlay, Spotify, test-tone).
 //
 // Saving a mode's settings (Snapcast host, DLNA name) is independent of
 // selecting it — you can pre-configure Snapcast while BT is active, then
 // flip to snapclient knowing the target is already set.
 
 import { html, useEffect, useState } from "/vendor/htm-preact.mjs";
-import { IcoHeadphones, IcoCast, IcoTv, IcoFlask, IcoUsb } from "/icons.js";
+import { IcoHeadphones, IcoCast, IcoTv, IcoFlask, IcoUsb, IcoAirPlay, IcoSpotify } from "/icons.js";
 
 // Static descriptor. `configure()` returns the inline settings subtree for
 // each mode so the card renderer stays declarative.
@@ -45,6 +47,24 @@ const MODES = [
       "VLC, Kodi, or the native app of most NAS/streaming services.",
   },
   {
+    id: "airplay",
+    label: "AirPlay 1",
+    icon: IcoAirPlay,
+    blurb:
+      "Standalone AirPlay 1 (RAOP) receiver with NTP/RTP multi-room sync. " +
+      "Stream lossless 44.1 kHz audio directly from Apple devices or OwnTone without Snapserver.",
+    requiresAirplay: true,
+  },
+  {
+    id: "spotify",
+    label: "Spotify Connect",
+    icon: IcoSpotify,
+    blurb:
+      "Standalone Spotify Connect receiver using Zeroconf LAN discovery. " +
+      "Control playback and volume directly from the Spotify app.",
+    requiresSpotify: true,
+  },
+  {
     id: "usb",
     label: "USB audio",
     icon: IcoUsb,
@@ -63,7 +83,7 @@ const MODES = [
   },
 ];
 
-function SnapcastSettings({ state, onSave, busy }) {
+function SnapcastSettings({ state, onSave, onToggleAutoSwitch, busy }) {
   const [host, setHost] = useState("");
   const [port, setPort] = useState(1704);
   const [dirty, setDirty] = useState(false);
@@ -76,6 +96,31 @@ function SnapcastSettings({ state, onSave, busy }) {
 
   return html`
     <div style="margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--line)">
+      ${(state.supports_airplay || state.supports_spotify)
+        ? html`
+          <div style="margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3); margin-bottom: var(--sp-2);">
+              <span class="field__label" style="margin:0">Auto-switch (AirPlay 1 & Spotify)</span>
+              ${state.active_owner
+                ? html`<span class=${"pill " + (state.active_owner === "airplay" || state.active_owner === "dlna" || state.active_owner === "spotify" ? "pill--ok" : state.active_owner === "grace" ? "pill--warn" : "")}>
+                    ${state.active_owner}
+                  </span>`
+                : ""}
+            </div>
+            <label style="display:flex; align-items:center; gap: var(--sp-3);">
+              <span class="switch">
+                <input
+                  type="checkbox"
+                  checked=${state.auto_switch !== false}
+                  onChange=${(e) => onToggleAutoSwitch && onToggleAutoSwitch(e.target.checked)}
+                  disabled=${busy}
+                />
+                <span class="switch__slider"></span>
+              </span>
+              <span>Take over in-place from Snapcast without rebooting</span>
+            </label>
+          </div>`
+        : ""}
       <div class="field">
         <label class="field__label" for="snap-host">Server host</label>
         <input
@@ -227,13 +272,22 @@ export default function Mode({ api, toast }) {
     finally { setBusy(false); }
   }
 
+  async function toggleAutoSwitch(enabled) {
+    setBusy(true);
+    try {
+      await api.setAutoSwitch(enabled);
+      toast(enabled ? "Auto-switch enabled" : "Auto-switch disabled", "ok");
+    } catch (e) { toast(String(e), "err"); }
+    finally { setBusy(false); }
+  }
+
   if (!state) return html`<div class="stub">Loading…</div>`;
 
   return html`
     <h1 class="page__title">Mode</h1>
     <p class="page__subtitle">
       Pick which source drives the amplifier. Any mode change reboots the device
-      so the firmware can start or stop Bluetooth, Snapclient, DLNA, USB, or the test generator.
+      so the firmware can start or stop Bluetooth, Snapclient, DLNA, AirPlay, USB, or the test generator.
     </p>
     ${apOnly ? html`<p class="banner banner--warn" style="margin-bottom:var(--sp-4)">
       Setup hotspot only — Snapcast to a home-LAN server and DLNA from a phone on
@@ -261,7 +315,7 @@ export default function Mode({ api, toast }) {
     </div>
 
     <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr))">
-      ${MODES.filter((m) => !m.requiresUsb || state.supports_usb).map((m) => {
+      ${MODES.filter((m) => (!m.requiresUsb || state.supports_usb) && (!m.requiresAirplay || state.supports_airplay) && (!m.requiresSpotify || state.supports_spotify)).map((m) => {
         const isActive = active === m.id;
         return html`
           <div key=${m.id} class="card" style=${{
@@ -290,7 +344,7 @@ export default function Mode({ api, toast }) {
               </button>
             </div>
             ${m.id === "snapclient"
-              ? html`<${SnapcastSettings} state=${state} onSave=${saveSnapcast} busy=${busy} />`
+              ? html`<${SnapcastSettings} state=${state} onSave=${saveSnapcast} onToggleAutoSwitch=${toggleAutoSwitch} busy=${busy} />`
               : ""}
             ${m.id === "dlna"
               ? html`<${DlnaSettings} state=${state} onSave=${saveDlna} busy=${busy} />`

@@ -53,7 +53,7 @@ constexpr uint16_t SNAPCAST_MSG_ERROR           = 8;
 
 /** Each WireChunk payload is prefixed with an 8-byte tv timestamp
  *  (int32 sec + int32 usec). Audio starts at offset 8. */
-constexpr size_t SNAPCAST_WIRE_CHUNK_TS_SIZE = 8;
+constexpr size_t SNAPCAST_WIRE_CHUNK_TS_SIZE = 12;
 
 /**
  * Parse Snapcast base header (26 bytes).

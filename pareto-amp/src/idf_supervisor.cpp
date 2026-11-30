@@ -67,6 +67,7 @@ constexpr const char* kEventNames[] = {
     "EV_USB_MOUNTED",
     "EV_USB_STREAMING",
     "EV_USB_STOPPED",
+    "EV_ARB_GRACE_EXPIRED",
 };
 
 static_assert(sizeof(kEventNames) / sizeof(kEventNames[0]) == (size_t)EV_COUNT_,

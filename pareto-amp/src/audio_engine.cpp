@@ -303,6 +303,23 @@ void AudioEngine::setChannels(bool l_on, bool r_on, bool mono) {
   mono_ = mono;
 }
 
+void AudioEngine::setPrefillConfig(uint32_t prefill_ms, uint32_t low_water_ms) {
+  if (prefill_ms < 20) prefill_ms = 20;
+  if (prefill_ms > 950) prefill_ms = 950;
+  if (low_water_ms >= prefill_ms) low_water_ms = prefill_ms / 3;
+  prefill_ms_.store(prefill_ms, std::memory_order_relaxed);
+  low_water_ms_.store(low_water_ms, std::memory_order_relaxed);
+}
+
+void AudioEngine::flush() {
+  if (!ring_buf_) return;
+  if (producer_mutex_) xSemaphoreTake((SemaphoreHandle_t)producer_mutex_, portMAX_DELAY);
+  ring_head_.store(0, std::memory_order_relaxed);
+  ring_tail_.store(0, std::memory_order_release);
+  playing_.store(false, std::memory_order_release);
+  if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
+}
+
 void AudioEngine::feedPCM(const uint8_t* data, size_t len_bytes) {
   if (!ring_buf_ || !data) return;
   if (producer_mutex_) xSemaphoreTake((SemaphoreHandle_t)producer_mutex_, portMAX_DELAY);
@@ -458,18 +475,17 @@ bool AudioEngine::process() {
   size_t rd = 0;
 
   {
+    if (producer_mutex_) xSemaphoreTake((SemaphoreHandle_t)producer_mutex_, portMAX_DELAY);
     const size_t fill_samples = ringFillSamplesLocked();
     const size_t fill_frames = fill_samples / 2;
-    const size_t prefill_frames = (size_t)((uint64_t)SAMPLE_RATE * AUDIO_PREFILL_MS / 1000);
-    const size_t low_water_frames = (size_t)((uint64_t)SAMPLE_RATE * AUDIO_LOW_WATER_MS / 1000);
+    const uint32_t prefill_ms = prefill_ms_.load(std::memory_order_relaxed);
+    const uint32_t low_water_ms = low_water_ms_.load(std::memory_order_relaxed);
+    const size_t prefill_frames = (size_t)((uint64_t)SAMPLE_RATE * prefill_ms / 1000);
+    const size_t low_water_frames = (size_t)((uint64_t)SAMPLE_RATE * low_water_ms / 1000);
 
-    if (!playing_) {
+    if (!playing_.load(std::memory_order_relaxed)) {
       if (fill_frames < prefill_frames) {
 #if VERBOSE_AUDIO_LOG
-        // Rate-limited so we get one line per second even when the audio task
-        // is polling at ~100 Hz. This is the smoking-gun log for "voice prompt
-        // never started" — if the ring sits below prefill while a prompt is
-        // playing, the producer side is the bug.
         static unsigned long s_last_prefill_log_ms = 0;
         const unsigned long now_ms = nowMs();
         if (now_ms - s_last_prefill_log_ms > 1000) {
@@ -478,17 +494,19 @@ bool AudioEngine::process() {
                (unsigned)fill_frames, (unsigned)prefill_frames);
         }
 #endif
+        if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
         return false;
       }
-      playing_ = true;
+      playing_.store(true, std::memory_order_release);
       logf("[Audio] start (prefill=%lums fill=%u frames, buf=%u frames)",
-           (unsigned long)AUDIO_PREFILL_MS, (unsigned)fill_frames, (unsigned)RING_BUF_SAMPLES);
+           (unsigned long)prefill_ms, (unsigned)fill_frames, (unsigned)RING_BUF_SAMPLES);
     } else {
       if (fill_frames < low_water_frames) {
-        playing_ = false;
+        playing_.store(false, std::memory_order_release);
         underruns_++;
+        if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
         logf("[Audio] rebuffer (low-water=%lums fill=%u frames) underruns=%lu",
-             (unsigned long)AUDIO_LOW_WATER_MS, (unsigned)fill_frames, (unsigned long)underruns_);
+             (unsigned long)low_water_ms, (unsigned)fill_frames, (unsigned long)underruns_);
         return false;
       }
     }
@@ -502,9 +520,13 @@ bool AudioEngine::process() {
 
     if (rd == 0) {
       underruns_++;
-      playing_ = false;
+      playing_.store(false, std::memory_order_release);
+      if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
       return false;
     }
+
+    ring_tail_.store(temp_tail, std::memory_order_release);
+    if (producer_mutex_) xSemaphoreGive((SemaphoreHandle_t)producer_mutex_);
 
     if (rd < chunk_samples) {
       underruns_++;
@@ -569,10 +591,6 @@ bool AudioEngine::process() {
         ESP_LOGW("Audio", "I2S TX hard stall: err=%d waited=%llu us; flushing ring + resetting IIR",
                  (int)err, (unsigned long long)waited);
       }
-      {
-        size_t t = ring_tail_.load(std::memory_order_relaxed);
-        ring_tail_.store((t + rd) % ring_cap_, std::memory_order_release);
-      }
       if (eq_mutex_) xSemaphoreTake((SemaphoreHandle_t)eq_mutex_, portMAX_DELAY);
       rebuildCascade();
       eq_peak_db_ = computeEqPeakGainDbUnlocked();
@@ -612,11 +630,6 @@ bool AudioEngine::process() {
     return false;
   }
 #endif
-
-  {
-    size_t t = ring_tail_.load(std::memory_order_relaxed);
-    ring_tail_.store((t + rd) % ring_cap_, std::memory_order_release);
-  }
 
   unsigned long now = nowMs();
   if (now - last_stats_ms_ >= 1000) {

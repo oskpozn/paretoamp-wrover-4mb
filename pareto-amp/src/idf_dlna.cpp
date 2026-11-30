@@ -22,6 +22,7 @@
 #include "idf_dlna.h"
 #include "dlna_ssdp.h"
 
+#include "idf_audio_arbitrator.h"
 #include "idf_config_manager.h"
 #include "idf_identity.h"
 #include "idf_mp3_streamer.h"
@@ -29,8 +30,10 @@
 #include "audio_engine.h"
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -285,6 +288,10 @@ esp_err_t avt_handle(httpd_req_t* req, const char* action,
     // streamer abort the prompt and start music. Gate on the boot pair (15 s
     // hard cap so the SOAP request never hangs forever).
     voiceFeedbackWaitForBootDone(pdMS_TO_TICKS(15000));
+    if (arbitrator().isActive() && !arbitrator().requestOwnership(ArbOwner::DLNA)) {
+      ESP_LOGW(TAG, "DLNA Play rejected (auto-switch disabled)");
+      return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "auto-switch disabled");
+    }
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     if (s_current_uri[0]) {
       s_state = TransportState::Playing;
@@ -307,6 +314,9 @@ esp_err_t avt_handle(httpd_req_t* req, const char* action,
     s_state = TransportState::Stopped;
     mp3::streamer()->stop();
     xSemaphoreGive(s_mutex);
+    if (arbitrator().isActive()) {
+      arbitrator().releaseOwnership(ArbOwner::DLNA);
+    }
     return send_soap_response(req, AVT_URN, "Stop", "");
   }
 
@@ -1010,6 +1020,23 @@ bool registerHttpHandlers(httpd_handle_t server) {
   return true;
 }
 
+static bool dlna_can_feed() {
+  return !arbitrator().isActive() || arbitrator().canFeed(ArbOwner::DLNA);
+}
+
+static void dlna_on_stream_ended() {
+  if (s_mutex) {
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (s_state == TransportState::Playing) {
+      s_state = TransportState::Stopped;
+    }
+    xSemaphoreGive(s_mutex);
+  }
+  if (arbitrator().isActive()) {
+    arbitrator().releaseOwnership(ArbOwner::DLNA);
+  }
+}
+
 bool start(httpd_handle_t server, ConfigManager* cfg) {
   if (s_running) return true;
   s_http = server;
@@ -1018,14 +1045,30 @@ bool start(httpd_handle_t server, ConfigManager* cfg) {
   init_uuid_from_mac();
   populate_host_ip();
 
+  mp3::streamer()->setArbitratorHooks(&dlna_can_feed, &dlna_on_stream_ended);
+
   // The main server is on 80 — we don't get to pick here, so use it.
   s_http_port = 80;
 
   if (!registerHttpHandlers(server)) return false;
 
   s_running = true;
-  xTaskCreatePinnedToCore(ssdp_task, "dlna-ssdp", 4096, nullptr, 4, &s_ssdp_task, 0);
+#if CONFIG_IDF_TARGET_ESP32
+  xTaskCreatePinnedToCoreWithCaps(ssdp_task, "dlna-ssdp", 8192, nullptr, 4,
+                                  &s_ssdp_task, 0, MALLOC_CAP_SPIRAM);
+#else
+  xTaskCreatePinnedToCore(ssdp_task, "dlna-ssdp", 8192, nullptr, 4, &s_ssdp_task, 0);
+#endif
   return true;
+}
+
+void stopPlayback() {
+  if (s_mutex) {
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_state = TransportState::Stopped;
+    xSemaphoreGive(s_mutex);
+  }
+  mp3::streamer()->stop();
 }
 
 void stop() {

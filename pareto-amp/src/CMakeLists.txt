@@ -24,9 +24,12 @@ idf_component_register(
     "idf_voice_feedback.cpp"
     "idf_test_tone.cpp"
     "idf_a2dp_sink.cpp"
+    "idf_airplay.cpp"
+    "idf_spotify.cpp"
     "idf_usb_audio.cpp"
     "idf_snapclient.cpp"
     "snapcast_protocol.cpp"
+    "idf_audio_arbitrator.cpp"
     "idf_events.cpp"
     "idf_supervisor.cpp"
     "idf_voice_cache.cpp"
@@ -63,6 +66,8 @@ idf_component_register(
     driver
     tas5805m
     led_strip
+    raop
+    spotify
     ${GEELEN_USB_AUDIO_REQUIRES}
 )
 

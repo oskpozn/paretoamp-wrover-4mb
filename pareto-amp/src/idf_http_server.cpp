@@ -13,6 +13,8 @@
 // keeps both the SPIFFS footprint small and the transport wire-efficient.
 
 #include "idf_http_server.h"
+#include "idf_airplay.h"
+#include "idf_spotify.h"
 #include "idf_api.h"
 #include "idf_config_manager.h"
 #include "idf_dlna.h"
@@ -633,8 +635,10 @@ static esp_err_t handle_source(httpd_req_t* req) {
     }
   }
   if (s < 0) s = 0;
-  if (s > 4) s = 4;
+  if (s > 6) s = 6;
   if (s == (int)AudioSource::Usb && !HAL_HAS_USB_AUDIO) s = 0;
+  if (s == (int)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) s = 0;
+  if (s == (int)AudioSource::Spotify && !HAL_HAS_SPOTIFY) s = 0;
   cfg->setAudioSource((AudioSource)s);
   cfg->save();
 
@@ -812,6 +816,10 @@ bool HttpServer::begin(ConfigManager* cfg, WifiManager* wifi) {
   // catch-all. esp_http_server uses first-match; `/*` would 404 the
   // descriptor and control points would never list the renderer.
   geelen_idf::dlna::registerHttpHandlers(h);
+
+  // Spotify Connect Zeroconf endpoint (GET/POST /spotify_info), must also
+  // precede the /* static catch-all.
+  geelen_idf::spotifyRegisterHttpHandlers(h);
 
   // Catch-all static handler, registered last so the /api/* URIs win by
   // prefix-specificity above it. Captive probes are handled inside

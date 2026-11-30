@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Geelen Audio contributors
+//
+// Native AirPlay 1 (RAOP) receiver bridge (raop -> AudioEngine).
+//
+// Active on ESP32-S3 builds (`HAL_HAS_AIRPLAY`). Classic ESP32 WROVER builds
+// collapse to a no-op stub so DRAM/flash remain untouched.
+
+#pragma once
+
+#include "sdkconfig.h"
+
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
+#define HAL_HAS_AIRPLAY 1
+#else
+#define HAL_HAS_AIRPLAY 0
+#endif
+
+namespace geelen {
+class AudioEngine;
+}
+
+namespace geelen_idf {
+
+class ConfigManager;
+
+#if HAL_HAS_AIRPLAY
+bool airplayStart(geelen::AudioEngine* engine, ConfigManager* cfg);
+void airplayStop();
+bool airplayIsRunning();
+void airplaySetEnabled(bool enabled);
+void airplayStopSession();
+#else
+inline bool airplayStart(geelen::AudioEngine*, ConfigManager*) { return false; }
+inline void airplayStop() {}
+inline bool airplayIsRunning() { return false; }
+inline void airplaySetEnabled(bool) {}
+inline void airplayStopSession() {}
+#endif
+
+}  // namespace geelen_idf

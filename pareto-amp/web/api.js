@@ -134,6 +134,10 @@ export const api = {
     return await j("POST", "/api/dlna", patch);
   },
 
+  async setAutoSwitch(enabled) {
+    return await j("POST", "/api/autoswitch", { enabled: !!enabled });
+  },
+
   async setVoiceFeedback(enabled) {
     return await j("POST", "/api/voice-feedback", { enabled: !!enabled });
   },
