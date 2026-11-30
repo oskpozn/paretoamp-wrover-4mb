@@ -28,6 +28,12 @@ namespace geelen_idf {
 
 static const char* TAG = "Config";
 
+#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
+static constexpr AudioSource kDefaultAudioSource = AudioSource::Network;
+#else
+static constexpr AudioSource kDefaultAudioSource = AudioSource::Bluetooth;
+#endif
+
 // NVS keys — keep names <=15 chars (NVS API limit).
 static const char* NVS_NAMESPACE         = "geelen";
 static const char* NVS_KEY_VOLUME        = "vol";
@@ -247,7 +253,7 @@ void ConfigManager::loadDefaults() {
   config_.voice_feedback = true;
   config_.wifi_ps = WifiPsMode::None;
 
-  audio_source_ = AudioSource::Bluetooth;
+  audio_source_ = kDefaultAudioSource;
   snapcast_host_[0] = '\0';
   snapcast_port_ = SNAPCAST_PORT_DEFAULT;
   wifi_ssid_[0] = '\0';
@@ -565,24 +571,26 @@ bool ConfigManager::load() {
   bool source_needs_migration = false;
   if (nvs_get_u8(h, NVS_KEY_SOURCE, &src) == ESP_OK) {
     if (src > (uint8_t)AudioSource::Spotify) {
-      ESP_LOGW(TAG, "Migrating unknown audio source %u -> Bluetooth", (unsigned)src);
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "Migrating unknown audio source %u to default", (unsigned)src);
+      audio_source_ = kDefaultAudioSource;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::Usb && !HAL_HAS_USB_AUDIO) {
-      ESP_LOGW(TAG, "USB audio source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "USB audio source not supported on this board; migrating to default");
+      audio_source_ = kDefaultAudioSource;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::AirPlay && !HAL_HAS_AIRPLAY) {
-      ESP_LOGW(TAG, "AirPlay source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "AirPlay source not supported on this board; migrating to default");
+      audio_source_ = kDefaultAudioSource;
       source_needs_migration = true;
     } else if (src == (uint8_t)AudioSource::Spotify && !HAL_HAS_SPOTIFY) {
-      ESP_LOGW(TAG, "Spotify source not supported on this board; migrating to Bluetooth");
-      audio_source_ = AudioSource::Bluetooth;
+      ESP_LOGW(TAG, "Spotify source not supported on this board; migrating to default");
+      audio_source_ = kDefaultAudioSource;
       source_needs_migration = true;
     } else {
       audio_source_ = (AudioSource)src;
     }
+  } else {
+    audio_source_ = kDefaultAudioSource;
   }
 
   len = SNAPCAST_HOST_MAX;

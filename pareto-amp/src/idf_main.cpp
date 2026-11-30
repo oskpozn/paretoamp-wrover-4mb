@@ -326,6 +326,13 @@ static void deferred_a2dp_start_task(void*) {
   for (int i = 0; i < kBtDeferMaxPolls && g_wifi.isApOnly(); ++i) {
     vTaskDelay(pdMS_TO_TICKS(kBtDeferPollMs));
   }
+  while (g_wifi.isApOnly() &&
+         heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 25600) {
+    ESP_LOGW("geelen",
+             "Wi-Fi captive AP active and DRAM low (%u B) — waiting for STA Wi-Fi before starting Bluetooth",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    vTaskDelay(pdMS_TO_TICKS(5000));
+  }
   if (!g_wifi.isApOnly()) {
     ESP_LOGI("geelen", "Wi-Fi left AP-only mode; starting Bluetooth A2DP");
   } else {
