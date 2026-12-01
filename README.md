@@ -1,5 +1,7 @@
 # Pareto Amp — ESP32-WROVER 4 MB (AirPlay 1, Spotify Connect & Auto-Switch)
 
+> Adapted 4 MB ESP32-WROVER port of the forked [oskpozn/paretoamp-S3N8R16](https://github.com/oskpozn/paretoamp-S3N8R16) repository (originally based on [geelenaudio/paretoamp](https://github.com/geelenaudio/paretoamp)).
+
 **Licence:** GPL-3.0-or-later — [COPYING](COPYING), [docs/licensing.md](docs/licensing.md).
 
 I encountered [geelenaudio/paretoamp](https://github.com/geelenaudio/paretoamp) and found the firmware absolutely fascinating. Upon flashing it on a board, everything worked out of the box — the Web UI is clean and responsive, and the parametric EQ is the best I have worked with.
