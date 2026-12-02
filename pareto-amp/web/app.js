@@ -112,6 +112,7 @@ function App() {
   const [loadError, setLoadError] = useState(null);
   const [apOnly, setApOnly] = useState(false);
   const [apSsid, setApSsid] = useState("Geelen-Audio");
+  const [deviceName, setDeviceName] = useState("Pareto Amp");
 
   useEffect(() => onRouteChange(setRoute), []);
   useEffect(() => {
@@ -121,8 +122,13 @@ function App() {
     // Keep one EventSource for the whole tab so volume (and the rest of
     // state) stays current on every route, including pages that do not
     // subscribe themselves.
-    return api.subscribeState(() => {});
+    return api.subscribeState((s) => {
+      if (s && s.device_name) setDeviceName(s.device_name);
+    });
   }, []);
+  useEffect(() => {
+    document.title = deviceName || "Pareto Amp";
+  }, [deviceName]);
   useEffect(() => {
     let cancelled = false;
     api.getWifiState().then(
@@ -164,7 +170,7 @@ function App() {
         <div class="shell__brand-mark">
           <img src="/logo/geelen_audio.svg" alt="" width="72" height="42" />
         </div>
-        <span class="shell__brand-text">Pareto Amp</span>
+        <span class="shell__brand-text">${deviceName}</span>
       </div>
       <header class="shell__header">
         <div class="shell__header-title">Pareto Firmware</div>
