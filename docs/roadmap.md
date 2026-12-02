@@ -18,10 +18,11 @@ already shipped.
 
 ## Board / HAL
 
-- [x] USB Audio Class playback (`AudioSource::Usb`) on Amped-S3 / Louder-S3. WROVER cannot enumerate UAC (UART bridge). Default NVS source stays Bluetooth; S3 default-to-USB is a follow-up.
-- [ ] On-device soak of Amped-S3 USB + 10-band software PEQ (`dma_wait` / underruns).
-- [ ] On-device validation of Amped-S3, Louder-WROVER, Louder-S3 (only Amped-WROVER was validated on `/dev/ttyUSB0`).
-- [ ] 16 MB S3 partition/OTA layout.
+- [x] On-device validation of Amped-WROVER 4 MB (`COM4`: Snapcast, AirPlay 1, Spotify Connect, Bluetooth A2DP, DLNA, EC11 rotary encoder).
+- [x] AirPlay 1 (RAOP), Spotify Connect (`cspot`), and live in-place `AudioArbitrator` (`Snapclient` ↔ `AirPlay 1` / `Spotify`, with DLNA isolated as standalone mode for 4 MB DRAM headroom).
+- [x] Bluetooth Classic A2DP isolation + `esp_bt_mem_release` DRAM reclaim (`~93 KB` free at boot on non-BT modes) + PSRAM A2DP resampler.
+- [x] USB Audio Class playback on ESP32-S3-N16R8 (companion repository [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8); WROVER uses a UART bridge).
+- [ ] On-device validation of Louder-WROVER and Louder-S3.
 - [ ] Periodic `TAS5825M_ADDR_FAULT` poll surfaced as `state.dac.fault`.
 - [ ] Shared `i2c_master_bus_handle_t` lock if a second I2C device is added.
 - [ ] Amped Speakers / Headphones / Both routing — stock boards share one

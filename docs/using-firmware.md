@@ -1,89 +1,44 @@
 # Using the firmware
 
-You do not need to build anything. Each [GitHub Release](https://github.com/geelenaudio/paretoamp/releases)
-attaches one factory image per board: bootloader, partition table, app, and
-the web UI. Flash that file at offset `0x0` and the board is a Pareto Amp.
+Prebuilt merged 4 MB factory firmware for [oskpozn/paretoamp-wrover-4mb](https://github.com/oskpozn/paretoamp-wrover-4mb) is committed directly under [`firmware/`](../firmware/) (bootloader + `partitions_4mb.csv` + factory app + `832 KB` SPIFFS Web UI). Flash at offset `0x0` and the board boots straight into Pareto Amp.
 
-**Chrome, Edge, Opera, or Firefox 151+:** use the
-[browser installer](https://geelenaudio.github.io/flasher/)
-(USB, pick Amped or Louder, pick a release). Safari cannot talk to serial
-ports; use Download on that page or esptool below. A factory write **wipes
-NVS**.
+To build from source instead, see [Development](development.md) and [Amped-WROVER 4 MB Wiring & Flashing](hardware/amped-wrover-4mb-wiring-flashing.md).
 
-To change the code instead, see [Development](development.md) and
-[Contributing](../CONTRIBUTING.md).
+## 1. Binary
 
-## 1. Pick the file for your board
-
-| Board | SoC | File | `--chip` |
-| ----- | --- | ---- | -------- |
-| Amped-ESP32 | ESP32-WROVER | `pareto-amp-amped-esp32-vX.Y.Z.bin` | `esp32` |
-| Louder-ESP32 / Plus | ESP32-WROVER + TAS58xx | `pareto-amp-louder-esp32-vX.Y.Z.bin` | `esp32` |
-| Amped-ESP32-S3 | ESP32-S3 | `pareto-amp-amped-esp32s3-vX.Y.Z.bin` | `esp32s3` |
-| Louder-ESP32-S3 | ESP32-S3 + TAS58xx | `pareto-amp-louder-esp32s3-vX.Y.Z.bin` | `esp32s3` |
-
-`X.Y.Z` is the release tag without the `v` (About on the device shows the
-same string). Amped and Louder images are **not** interchangeable: an Amped
-image never talks to the TAS, so EQ stays software if you flash it onto a
-Louder board.
-
-Pinouts: [hardware](hardware/README.md).
+| Board | Variant | File (`firmware/`) | Size | SHA-256 | `--chip` |
+| --- | --- | --- | --- | --- | --- |
+| **Amped-ESP32-WROVER 4 MB** | Snapcast + AirPlay 1 & Spotify Auto-Switch, BT A2DP, standalone DLNA, EC11 | [`Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) | `4,194,304` B | `DB9B970D4DF11956E7C9ABE9903B21B5BCF754A99BB49DCFEFB6011E369F3709` | `esp32` |
+| **Amped-ESP32-S3-N16R8** | Maintained in [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8) | `S3-USB-Audio-Autoswitch-48k.bin` | `11,665,408` B | `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF` | `esp32s3` |
 
 ## 2. Install esptool
-
-Python 3, then:
 
 ```sh
 pip install esptool
 esptool version
 ```
 
-The command is `esptool` (not `esptool.py`). You also need a USB data cable
-and a serial port: typically `/dev/ttyUSB0` (WROVER), `/dev/ttyACM0` (S3),
-`/dev/cu.usbserial-*` (macOS), or `COMx` (Windows).
+Serial port examples: `COM4` (Windows), `/dev/ttyUSB0` (Linux), `/dev/cu.usbserial-*` (macOS). Always use **`--baud 115200`** on CP2102 ESP32-WROVER boards to prevent mid-flash timeouts.
 
 ## 3. Flash at `0x0`
 
-A factory write **erases NVS**: Wi-Fi, EQ, presets, device name. That is
-what you want on a new board or after a messy upgrade. To update app +
-website and **keep** NVS, clone the matching tag and run `task fw:flash`
-instead ([Development](development.md)).
-
-Put the S3 into download mode if the port does not appear: hold **BOOT**,
-tap **RESET**, release **BOOT**. WROVER boards usually reset themselves
-over USB-serial.
+A factory write **erases NVS** (Wi-Fi credentials, EQ presets, device name).
 
 ```sh
-# ESP32 (Amped or Louder WROVER)
-esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0x0 pareto-amp-amped-esp32-vX.Y.Z.bin
-
-# ESP32-S3 (Amped or Louder S3)
-esptool --chip esp32s3 --port /dev/ttyACM0 write-flash 0x0 pareto-amp-amped-esp32s3-vX.Y.Z.bin
+esptool --chip esp32 --port COM4 --baud 115200 erase-flash
+esptool --chip esp32 --port COM4 --baud 115200 write-flash 0x0 firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin
 ```
-
-Replace the filename with the Louder image when that is your hardware.
-When it finishes, tap RESET (or power-cycle).
 
 ## 4. First boot
 
-1. After a few seconds you should hear **Wi-Fi not connected** and a mode
-   clip (Bluetooth / Snapcast / …), unless voice feedback is off.
-2. Join the open hotspot **Geelen-Audio** (no password).
-3. The phone often pops a captive sheet. If it does not, open
-   [http://192.168.4.1/](http://192.168.4.1/).
-4. Pick your home Wi-Fi, enter the password, save. Wrong passwords stay on
-   the portal; a success reboots onto the LAN.
-
-Then open `http://geelen-audio.local/` (or the DHCP IP). The device
-advertises Bluetooth as **Pareto Amp**. Full walkthrough: [Operating
-guide](operating_guide.md).
+1. Fresh 4 MB WROVER boards boot silently (no voice MP3s) in **Network (`Snapcast`)** mode and start open hotspot **`Geelen-Audio`**.
+2. Connect to **`Geelen-Audio`**, open [http://192.168.4.1/](http://192.168.4.1/), pick your 2.4 GHz SSID, enter the password, and click **Validate & save**.
+3. After reboot, open `http://geelen-audio.local/` (or the router DHCP IP), enter your **Snapserver** (`<host>:1704`), and confirm **Auto-switch** (`AirPlay 1 & Spotify`) is enabled.
 
 ## After that
 
 | Want | Where |
 | ---- | ----- |
 | Volume, source, EQ, identity | Web UI on the LAN |
-| USB sound card (S3 only) | Mode → USB audio ([audio modes](audio_modes.md)) |
-| Spotify / multi-room | Snapcast on the LAN, not on-device Connect |
-| Serial log | 115200 8N1 on the same USB port |
-| Bug or idea | [Contributing](../CONTRIBUTING.md) |
+| AirPlay 1 / Spotify Connect / Bluetooth / DLNA | **Mode** / **Overview** ([operating guide](operating_guide.md)) |
+| Serial log | `115200 8N1` on `COM4` / `/dev/ttyUSB0` |

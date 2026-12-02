@@ -22,37 +22,20 @@
   portal is up, so the phone is not kicked off mid-setup.
 - Details: [wifi_onboarding.md](wifi_onboarding.md).
 
+## Network Auto-Switch, AirPlay 1 & Spotify Connect
+
+- Fresh 4 MB WROVER builds default to **Snapcast (`Network`)** mode with **Auto-Switch** enabled for **AirPlay 1** (`_raop._tcp:5000`) and **Spotify Connect** (`cspot` Zeroconf, `_spotify-connect._tcp`).
+- Casting from Apple AirPlay 1 or the Spotify app pauses Snapclient cleanly without rebooting and returns to Snapcast **8 seconds** after pause/disconnect.
+- **DLNA / UPnP** is excluded from Auto-Switch on 4 MB WROVER to keep free internal DRAM healthy; select **DLNA** manually in Web UI **Mode** when needed.
+
 ## Bluetooth
 
-- Default source is **Bluetooth** (ESP32-WROVER builds). The device
-  advertises as **Pareto Amp** (or the name you set on Overview / About).
-  Pair from your phone; audio goes through the PEQ (software on Amped,
-  TAS58xx on-chip on Louder; Louder can unlink L/R). Volume is software on Amped and
-  the TAS fader on Louder; the phone rocker still matches 0–100%. Renaming
-  applies live; some phones keep the old GAP name until you re-pair.
+- Switch to **Bluetooth** in Web UI **Mode** to pair over BT Classic A2DP (`Pareto Amp` or your **Friendly name**). Volume rocker (AVRCP) stays synced 0–100%.
 
-## USB audio (S3)
+## Identity / mDNS & EC11 Encoder
 
-Amped-S3 and Louder-S3 can appear as a USB sound card. On Mode, pick
-**USB audio** (hidden on WROVER). The computer plays 48 kHz stereo into
-the on-device EQ. Switching to USB reboots; the USB-C port then leaves
-USB-Serial-JTAG so hold BOOT to flash, or use UART. See
-[audio_modes.md](audio_modes.md).
-
-## Identity / mDNS
-
-- **Overview** has a device-name field. **About → Identity** also edits
-  hostname (`http://<hostname>.local/`) and optional STA/BT MAC overrides.
-  MAC changes reboot the device. Details: [identity.md](identity.md).
-
-## Spotify / audio via WiFi (Network source)
-
-On-device Spotify Connect is not supported. Use Snapcast instead:
-
-1. On a Raspberry Pi or PC, install **snapserver** and a source such as
-   **librespot**.
-2. In the Web UI, set **Source** to **Network** and set **Snapcast host**
-   to your snapserver IP (port **1704** — the audio stream; 1705 is JSON-RPC).
+- **Overview** and **About → Identity** edit **Friendly name** (synced dynamically to browser `<title>`, Web UI sidebar brand, AirPlay, Spotify, DLNA, and BT) and **Hostname** (`http://<hostname>.local/`). Details: [identity.md](identity.md).
+- **EC11 Rotary Encoder** (`GPIO 32/33/14`): rotate adjusts master volume (`±1%`), short press toggles mute.
 
 ## Web UI
 

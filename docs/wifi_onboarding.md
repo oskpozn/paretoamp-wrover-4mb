@@ -83,7 +83,7 @@ After a failed probe the previous STA config is restored automatically.
 While `Geelen-Audio` is up, `http://192.168.4.1/` serves the same SPA as
 on the LAN (volume, EQ, LED, identity, Bluetooth pair/PIN, mode, test
 tone, logs). OS captive probes still get the compact Wi-Fi setup HTML
-so phones pop a sheet; that page links to `/`.
+so phones pop a sheet; that page links to `/`. *(For the extended S3 one-step onboarding portal + DHCP Option 114 + `.local/`/IP redirect, see [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8).)*
 
 The device has no route to the home LAN in this state:
 

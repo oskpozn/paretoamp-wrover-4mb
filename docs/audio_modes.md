@@ -7,14 +7,15 @@ spawned at boot from `app_main`; switching modes from the Web UI persists
 the new choice and **reboots** the device so the task graph is rebuilt
 cleanly (see "Why mode changes reboot" below).
 
-## The five modes
+## The modes on WROVER 4 MB
 
-| Mode | Enum | API string | Producer that feeds the engine | DLNA renderer always on? |
+| Mode | Enum | API string | Producer / behaviour | Auto-Switch / Notes |
 |---|---|---|---|---|
-| Bluetooth | `AudioSource::Bluetooth` | `bluetooth` | `a2dp_pump` prio 12 (Bluedroid SBC → StreamBuffer → resample → `feedPCM`) | Yes (if `dlna_enabled`) |
-| Snapcast | `AudioSource::Network` | `snapclient` | `Snapclient::tick` (TCP WireChunk -> `feedPCM`) | Yes (if `dlna_enabled`) |
-| DLNA only | `AudioSource::Dlna` | `dlna` | `mp3::Streamer` (HTTP MP3 -> Helix -> resample -> `feedPCM`) | Yes |
-| USB | `AudioSource::Usb` | `usb` | `usb_pump` prio 12 (TinyUSB UAC → StreamBuffer → resample 48 k → 44.1 → `feedPCM`). S3 only | Yes (if `dlna_enabled`) |
+| Snapcast *(4 MB default)* | `AudioSource::Network` | `snapclient` | `Snapclient::tick` (TCP WireChunk → `feedPCM`, `750/150 ms`) | Auto-Switch (`auto_sw = true`): **AirPlay 1** & **Spotify Connect** preempt with 8 s grace |
+| AirPlay 1 | `AudioSource::AirPlay` | `airplay` | `airplay` task (RAOP/ALAC `:5000`, PSRAM stack) | Standalone (or via Auto-Switch) |
+| Spotify Connect | `AudioSource::Spotify` | `spotify` | `cspot` on Core 0 (`_spotify-connect._tcp`, `/spotify_info`) | Standalone (or via Auto-Switch) |
+| Bluetooth | `AudioSource::Bluetooth` | `bluetooth` | `a2dp_pump` prio 12 (`MALLOC_CAP_SPIRAM` stack + resampler) | Standalone (all other modes call `esp_bt_mem_release`) |
+| DLNA only | `AudioSource::Dlna` | `dlna` | `mp3::Streamer` (`SSDP:1900`, HTTP MP3 → `feedPCM`, PSRAM stacks) | Manual selection only (`auto_dlna` gated off on 4 MB WROVER) |
 | Test tone | `AudioSource::TestTone` | `test_tone` | `idf_test_tone` (sine / square / pink / log sweep) | No |
 
 `AudioSource` is defined in `idf_config_manager.h`; mapping to API strings

@@ -1,73 +1,31 @@
 # Operating guide
 
-A practical guide for using the device once it is powered on. To put a
-release binary on the board, use the
-[browser installer](https://geelenaudio.github.io/flasher/)
-or [Using the firmware](using-firmware.md).
-For how the firmware works under the hood, see [Architecture](architecture.md).
+A practical guide for using the ESP32-WROVER (4 MB) Pareto Amp once powered on. To flash the prebuilt 4 MB factory image, see [Using the firmware](using-firmware.md) or [Amped-WROVER 4 MB Wiring & Flashing](hardware/amped-wrover-4mb-wiring-flashing.md). For architecture details, see [Architecture](architecture.md).
 
-## What you should hear at boot
+## At boot
 
-Around 3–5 seconds after power-up, the device speaks two short clips
-back-to-back:
-
-1. **Either "Wi-Fi connected" or "Wi-Fi not connected"** — depending on
-   whether the saved Wi-Fi credentials worked.
-2. **The mode clip for the currently selected source** — one of
-   "Bluetooth mode", "Snapcast mode", "DLNA mode", or the USB-mode ident
-   clip on Amped-S3 / Louder-S3. Test-tone mode is silent (no spoken
-   mode clip).
-
-If you turn voice feedback off in the Web UI, the device starts silent.
+4 MB WROVER builds omit the voice prompt `.mp3` clips so the Web UI fits in the `832 KB` SPIFFS partition, so boot is silent (`voice-cache: 0 bytes PSRAM`). Fresh devices default to **Snapcast (`Network`)** mode with **AirPlay 1 & Spotify Connect Auto-Switch** enabled, and if no Wi-Fi credentials are saved they start the open onboarding hotspot **`Geelen-Audio`**.
 
 ## First-time setup
 
-1. **Power on.** No Wi-Fi credentials are saved on a fresh device, so it
-   immediately starts the captive hotspot:
-   - SSID: `Geelen-Audio` (open, no password)
-2. You should hear "Wi-Fi not connected" + the mode clip a few seconds
-   in.
-3. **Connect your phone or laptop** to `Geelen-Audio`. Most operating
-   systems pop a captive-portal browser within ~10 s and land you on the
-   Wi-Fi setup sheet. That page links into the full app. If yours does
-   not pop a sheet, open
-   [http://192.168.4.1/](http://192.168.4.1/) for Overview, Mode, Audio,
-   EQ, Test, Wi-Fi, Reset, Logs, and About — the same SPA as on the LAN.
-   Snapcast to a home-LAN server, mDNS `*.local`, and DLNA from a phone
-   that is still on home Wi-Fi do not work until this device joins STA.
-4. **Pick your home network** from the SSID list (or type one in) and
-   enter the Wi-Fi password. Click Save.
-5. The device restarts (~500 ms). On the next boot you should hear
-   "Wi-Fi connected" + the mode clip, and the device is reachable on
-   your home network at the IP address your router assigned. mDNS
-   hostname defaults to `geelen-audio.local` (the factory friendly name
-   **Pareto Amp** is not slugged). Open `http://geelen-audio.local/` if your client
-   supports multicast DNS, or use the DHCP IP. Rename hostname on
-   **About → Identity** — see [identity.md](identity.md).
-
-If the new credentials are wrong, the device will fall back to the AP
-again on the next boot and you can retry.
+1. **Power on.** Without saved Wi-Fi credentials, the board starts **`Geelen-Audio`** (open, no password).
+2. **Connect your phone or laptop** to `Geelen-Audio` and open the captive sheet or [http://192.168.4.1/](http://192.168.4.1/).
+3. **Pick your home 2.4 GHz network**, enter the password, and click **Validate & save**. Credentials are probed without dropping the hotspot.
+4. On success, the device reboots onto your home Wi-Fi (`http://geelen-audio.local/` or the router DHCP IP; rename Friendly Name & Hostname under **About → Identity** or **Overview**, updating the browser title and sidebar brand dynamically).
 
 ## Switching modes
 
-The device has five audio sources (USB is S3-only; hidden on WROVER):
-
-| Mode | Who plays | When to use |
+| Mode | Who plays | Auto-Switch / Notes |
 |---|---|---|
-| Bluetooth | Your phone over BT Classic A2DP | One-tap audio from a phone |
-| Snapcast | A Snapcast server on your LAN | Multi-room sync, librespot/Spotify, custom pipes |
-| DLNA | Any UPnP control point (BubbleUPnP, Hi-Fi Cast, VLC, foobar2000, Linn Kazoo, …) | Casting from apps that speak DLNA/UPnP |
-| USB audio | A computer over USB Audio Class (S3 native USB PHY) | This device as a sound card. Not on WROVER. |
-| Test tone | On-device generator | Diagnostic / speaker check |
+| **Snapcast (`Network`)** *(fresh-flash default)* | Snapserver (`:1704`) on your LAN | In-place Auto-Switch (`auto_sw = true`) for **AirPlay 1** & **Spotify Connect** with 8 s grace return; DLNA kept out of Auto-Switch to preserve internal DRAM |
+| **AirPlay 1** | Apple AirPlay / `raop` (`_raop._tcp:5000`) | Standalone mode |
+| **Spotify Connect** | Spotify app (`cspot` ZeroConf) | Standalone mode |
+| **Bluetooth** | Phone over BT Classic A2DP (`Pareto Amp`) | Standalone mode (in all other modes, `esp_bt_mem_release` frees `~68 KB` internal DRAM) |
+| **DLNA** | Any UPnP controller (`SSDP:1900`) | Standalone mode (select manually in **Mode**) |
+| **Test tone** | On-device generator | Diagnostic / speaker check |
 
-Switch modes from the Web UI ("Mode" page). The device persists the new
-mode and **reboots** to rebuild its task graph cleanly. This takes ~1 s
-plus the boot voice prompts.
-
-On Amped-S3 / Louder-S3, USB mode takes over the USB-C PHY (TinyUSB UAC
-speaker). Serial/flash that port with USB-Serial-JTAG in other modes;
-in USB mode hold BOOT for ROM download, or use a UART adapter. WROVER
-USB jacks are UART bridges and cannot become a sound card.
+- Switching `AudioSource` persists NVS and **reboots** so DRAM allocations (`esp_bt_mem_release` vs Bluedroid) are rebuilt cleanly.
+- **EC11 Rotary Encoder:** rotate adjusts master volume (`±1%` per step); short press toggles mute.
 
 See [audio_modes.md](audio_modes.md) for the full breakdown.
 
