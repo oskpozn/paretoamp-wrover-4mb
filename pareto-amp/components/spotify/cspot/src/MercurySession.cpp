@@ -22,7 +22,7 @@
 using namespace cspot;
 
 MercurySession::MercurySession(std::shared_ptr<TimeProvider> timeProvider)
-    : bell::Task("mercury_dispatcher", 8 * 1024, 3, 1) {
+    : bell::Task("mercury_dispatcher", 8 * 1024, 2, 0) {
   this->timeProvider = timeProvider;
 }
 
