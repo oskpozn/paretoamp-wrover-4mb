@@ -9,7 +9,7 @@ To build from source instead, see [Development](development.md) and [Amped-WROVE
 | Board | Variant | File (`firmware/`) | Size | SHA-256 | `--chip` |
 | --- | --- | --- | --- | --- | --- |
 | **Amped-ESP32-WROVER 4 MB** | Snapcast + AirPlay 1 & Spotify Auto-Switch, BT A2DP, standalone DLNA, EC11 | [`Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) | `4,194,304` B | `DB9B970D4DF11956E7C9ABE9903B21B5BCF754A99BB49DCFEFB6011E369F3709` | `esp32` |
-| **Amped-ESP32-S3-N16R8** | Maintained in [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8) | `S3-USB-Audio-Autoswitch-48k.bin` | `11,665,408` B | `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF` | `esp32s3` |
+| **Amped-ESP32-S3-N16R8** | Maintained in [oskpozn/paretoamp-S3N16R8](https://github.com/oskpozn/paretoamp-S3N16R8) | `S3N16R8-USB-Audio-Autoswitch-48k.bin` | `11,665,408` B | `BB1FD95560DEAFC36E10F199E67DE620E55EA06DF8A1DEC537B4B88232BF61BF` | `esp32s3` |
 
 ## 2. Install esptool
 
