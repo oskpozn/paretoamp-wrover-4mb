@@ -331,11 +331,13 @@ export default function Overview({ api, navigate, toast }) {
         <div class="card" style="margin-top:var(--sp-4)">
           <div class="card__title">Bluetooth</div>
           <div class="card__value" style="font-size:18px">
-            ${bt.connected
-              ? "Connected"
-              : bt.discoverable
-                ? `Pairing — ${Math.ceil(pairLeftMs / 1000)}s left`
-                : "Hidden — last paired phone can reconnect"}
+            ${bt.up === false
+              ? "Starting Bluetooth sink…"
+              : bt.connected
+                ? "Connected"
+                : bt.discoverable
+                  ? `Pairing — ${Math.ceil(pairLeftMs / 1000)}s left`
+                  : "Hidden — last paired phone can reconnect"}
           </div>
           <p class="card__sub" style="margin:8px 0 12px">
             Discoverable for 3 minutes after Bluetooth starts, after a disconnect,
@@ -344,9 +346,9 @@ export default function Overview({ api, navigate, toast }) {
           <button
             type="button"
             class="btn btn--primary"
-            disabled=${pairBusy || !!bt.connected}
+            disabled=${pairBusy || !!bt.connected || bt.up === false}
             onClick=${pairNew}>
-            ${pairBusy ? "…" : "Pair new device"}
+            ${pairBusy ? "…" : bt.up === false ? "Starting…" : "Pair new device"}
           </button>
         </div>`
       : ""}

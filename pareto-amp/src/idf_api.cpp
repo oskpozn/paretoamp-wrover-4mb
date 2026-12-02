@@ -491,6 +491,7 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cJSON_AddItemToObject(root, "test_tone", tt);
 
   cJSON* bt = cJSON_CreateObject();
+  cJSON_AddBoolToObject(bt, "up", a2dpIsUp());
   cJSON_AddBoolToObject(bt, "connected", a2dpIsConnected());
   cJSON_AddBoolToObject(bt, "discoverable", a2dpIsDiscoverable());
   cJSON_AddNumberToObject(bt, "window_ms_left", (double)a2dpPairingWindowMsLeft());
@@ -1220,6 +1221,7 @@ static cJSON* bluetooth_json(ConfigManager* cfg, bool include_pin) {
     cfg->getBtPin(pin, sizeof(pin));
     cJSON_AddStringToObject(bt, "pin", pin);
   }
+  cJSON_AddBoolToObject(bt, "up", a2dpIsUp());
   cJSON_AddBoolToObject(bt, "connected", a2dpIsConnected());
   cJSON_AddBoolToObject(bt, "discoverable", a2dpIsDiscoverable());
   cJSON_AddNumberToObject(bt, "window_ms_left", (double)a2dpPairingWindowMsLeft());

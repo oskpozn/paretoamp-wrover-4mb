@@ -202,7 +202,7 @@ void scheduleRestart(unsigned delay_ms) {
       esp_restart();
     },
     "restart",
-    2048,
+    4096,
     (void*)delay_ms,
     1,
     nullptr
