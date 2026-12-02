@@ -523,11 +523,16 @@ extern "C" void app_main(void) {
 #if !CONFIG_IDF_TARGET_ESP32 && (HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY)
   const bool auto_dlna =
       (src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled();
+  const bool start_dlna =
+      (g_cfg.getDlnaEnabled() || src == geelen_idf::AudioSource::Dlna || auto_dlna) &&
+      src != geelen_idf::AudioSource::TestTone;
 #else
-  const bool auto_dlna = false;
+  // On ESP32-WROVER, DLNA/Auto-Switch must never run in Bluetooth or other standalone modes.
+  const bool start_dlna =
+      (src == geelen_idf::AudioSource::Dlna) ||
+      (src == geelen_idf::AudioSource::Network && g_cfg.getDlnaEnabled());
 #endif
-  if ((g_cfg.getDlnaEnabled() || src == geelen_idf::AudioSource::Dlna || auto_dlna) &&
-      src != geelen_idf::AudioSource::TestTone) {
+  if (start_dlna) {
     geelen_idf::dlna::start((httpd_handle_t)g_http.nativeHandle(), &g_cfg);
   }
 

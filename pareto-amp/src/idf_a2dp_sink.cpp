@@ -38,7 +38,6 @@
 #include "freertos/idf_additions.h"
 
 #include <atomic>
-#include <vector>
 #include <cstring>
 
 // Bluedroid internal: force ACL out of sniff/park into active. QoS alone
@@ -506,7 +505,7 @@ bool A2dpSink::begin(const char* device_name) {
       return false;
     }
   }
-  if (xTaskCreatePinnedToCoreWithCaps(&A2dpSink::pumpTask_, "a2dp_pump", 4096,
+  if (xTaskCreatePinnedToCoreWithCaps(&A2dpSink::pumpTask_, "a2dp_pump", 6144,
                                       nullptr, 12, nullptr, 1,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(TAG, "a2dp_pump task create failed");
@@ -648,6 +647,24 @@ void A2dpSink::pumpTask_(void* /*arg*/) {
   }
 }
 
+namespace {
+// PSRAM-backed dynamic buffer so Bluedroid resampling never steals internal DRAM.
+struct PsramInt16Buf {
+  int16_t* ptr = nullptr;
+  size_t cap = 0;
+  bool ensure(size_t need) {
+    if (need <= cap) return true;
+    const size_t next_cap = need < 256 ? 256 : need;
+    void* p = heap_caps_realloc(ptr, next_cap * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    if (!p) p = heap_caps_realloc(ptr, next_cap * sizeof(int16_t), MALLOC_CAP_8BIT);
+    if (!p) return false;
+    ptr = static_cast<int16_t*>(p);
+    cap = next_cap;
+    return true;
+  }
+};
+}  // namespace
+
 void A2dpSink::resampleAndFeed_(const uint8_t* data, uint32_t len) {
   if (!engine_ || !data || len == 0) return;
   if (geelen_idf::voiceFeedbackActive()) return;
@@ -670,15 +687,16 @@ void A2dpSink::resampleAndFeed_(const uint8_t* data, uint32_t len) {
     s_step_adj_q16 = (1 << 16);
   }
 
-  static std::vector<int16_t> window;
-  window.resize((in_frames + (s_have_carry_frame ? 1 : 0)) * 2);
+  static PsramInt16Buf window;
+  const size_t need_win = (in_frames + (s_have_carry_frame ? 1 : 0)) * 2;
+  if (!window.ensure(need_win)) return;
   size_t w_frames = 0;
   if (s_have_carry_frame) {
-    window[0] = s_carry_frame[0];
-    window[1] = s_carry_frame[1];
+    window.ptr[0] = s_carry_frame[0];
+    window.ptr[1] = s_carry_frame[1];
     w_frames = 1;
   }
-  memcpy(window.data() + w_frames * 2, in, in_frames * 2 * sizeof(int16_t));
+  memcpy(window.ptr + w_frames * 2, in, in_frames * 2 * sizeof(int16_t));
   w_frames += in_frames;
 
   if (w_frames < 2) return;
@@ -687,35 +705,36 @@ void A2dpSink::resampleAndFeed_(const uint8_t* data, uint32_t len) {
   const uint32_t step = (uint32_t)(((uint64_t)base_step * (uint64_t)s_step_adj_q16) >> 16);
   const uint32_t end_q16 = (uint32_t)((w_frames - 1) << 16);
 
-  static std::vector<int16_t> out;
-  out.clear();
-  out.reserve((size_t)((uint64_t)w_frames * geelen::SAMPLE_RATE / s_bt_pcm_hz + 4) * 2);
+  static PsramInt16Buf out;
+  const size_t max_out_frames = (size_t)((uint64_t)w_frames * geelen::SAMPLE_RATE / s_bt_pcm_hz + 8);
+  if (!out.ensure(max_out_frames * 2)) return;
+  size_t out_n = 0;
 
-  while (s_pos_q16 < end_q16) {
+  while (s_pos_q16 < end_q16 && (out_n + 2) <= out.cap) {
     const uint32_t idx = s_pos_q16 >> 16;
     const uint32_t frac = s_pos_q16 & 0xFFFF;
     const uint32_t inv = 0x10000 - frac;
 
-    const int16_t* f0 = &window[idx * 2];
-    const int16_t* f1 = &window[(idx + 1) * 2];
+    const int16_t* f0 = &window.ptr[idx * 2];
+    const int16_t* f1 = &window.ptr[(idx + 1) * 2];
 
     for (int ch = 0; ch < 2; ch++) {
       int32_t s0 = f0[ch];
       int32_t s1 = f1[ch];
       int32_t v = (int32_t)((s0 * (int32_t)inv + s1 * (int32_t)frac) >> 16);
-      out.push_back((int16_t)v);
+      out.ptr[out_n++] = (int16_t)v;
     }
 
     s_pos_q16 += step;
   }
 
-  s_carry_frame[0] = window[(w_frames - 1) * 2];
-  s_carry_frame[1] = window[(w_frames - 1) * 2 + 1];
+  s_carry_frame[0] = window.ptr[(w_frames - 1) * 2];
+  s_carry_frame[1] = window.ptr[(w_frames - 1) * 2 + 1];
   s_have_carry_frame = true;
   s_pos_q16 -= end_q16;
 
-  if (!out.empty()) {
-    engine_->feedPCM(reinterpret_cast<const uint8_t*>(out.data()), out.size() * sizeof(int16_t));
+  if (out_n > 0) {
+    engine_->feedPCM(reinterpret_cast<const uint8_t*>(out.ptr), out_n * sizeof(int16_t));
   }
 }
 

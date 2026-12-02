@@ -812,14 +812,20 @@ bool HttpServer::begin(ConfigManager* cfg, WifiManager* wifi) {
   // ordering rationale as the logs stream — must be ahead of `/*`.
   geelen_idf::stateStreamRegister(h);
 
+  const AudioSource src = cfg_->getAudioSource();
+
   // DLNA GET /dlna/desc.xml (etc.) must be registered *before* the SPA
   // catch-all. esp_http_server uses first-match; `/*` would 404 the
   // descriptor and control points would never list the renderer.
-  geelen_idf::dlna::registerHttpHandlers(h);
+  if (src == AudioSource::Dlna || (src == AudioSource::Network && cfg_->getDlnaEnabled())) {
+    geelen_idf::dlna::registerHttpHandlers(h);
+  }
 
   // Spotify Connect Zeroconf endpoint (GET/POST /spotify_info), must also
-  // precede the /* static catch-all.
-  geelen_idf::spotifyRegisterHttpHandlers(h);
+  // precede the /* static catch-all. Only register when Spotify/Auto-Switch can run.
+  if (src == AudioSource::Network || src == AudioSource::Spotify) {
+    geelen_idf::spotifyRegisterHttpHandlers(h);
+  }
 
   // Catch-all static handler, registered last so the /api/* URIs win by
   // prefix-specificity above it. Captive probes are handled inside
