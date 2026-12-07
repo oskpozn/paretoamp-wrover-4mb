@@ -37,6 +37,14 @@ function authLabel(a) {
   return map[a] || "unknown";
 }
 
+function normHostname(v) {
+  return (v || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31);
+}
+
+function isHostnameValid(v) {
+  return /^[a-z0-9](?:[a-z0-9-]{0,29}[a-z0-9])?$/.test(v || "");
+}
+
 export default function Wifi({ api, toast }) {
   const [state, setState] = useState(null);
   const [scan, setScan] = useState(null);
@@ -45,9 +53,16 @@ export default function Wifi({ api, toast }) {
   const [ssid, setSsid] = useState("");
   const [manual, setManual] = useState(false);
   const [pass, setPass] = useState("");
+  const [hostname, setHostname] = useState("");
+  const [deviceName, setDeviceName] = useState("");
+  const [slaveName, setSlaveName] = useState(true);
+  const [snapHost, setSnapHost] = useState("");
+  const [usbAutoSwitch, setUsbAutoSwitch] = useState(true);
+  const [supportsUsb, setSupportsUsb] = useState(true);
   const [busy, setBusy] = useState(false);
   const [validating, setValidating] = useState(false);
   const [countdown, setCountdown] = useState(null);
+  const [redirectUrl, setRedirectUrl] = useState("");
   // Settings card — Wi-Fi power-save selector. Mirrors `state.wifi.power_save`
   // from /api/state. `psBusy` gates the buttons during the POST round-trip
   // so a fast double-tap doesn't fire two requests.
@@ -57,7 +72,30 @@ export default function Wifi({ api, toast }) {
   useEffect(() => {
     let cancelled = false;
     api.getWifiState().then(
-      (s) => { if (!cancelled) setState(s); },
+      (s) => {
+        if (cancelled) return;
+        setState(s);
+        if (s && !s._err) {
+          const hn = normHostname(s.hostname || "geelen-audio") || "geelen-audio";
+          const dn = (s.device_name || "").trim();
+          const slaved = !(s.hostname_custom && dn && dn.toLowerCase() !== hn);
+          setHostname(hn);
+          setSlaveName(slaved);
+          setDeviceName(slaved ? hn : (dn || hn));
+          setSnapHost(
+            s.snapcast_host
+              ? s.snapcast_host + (s.snapcast_port && s.snapcast_port !== 1704 ? `:${s.snapcast_port}` : "")
+              : "",
+          );
+          const hasUsb = s.supports_usb !== false;
+          setSupportsUsb(hasUsb);
+          setUsbAutoSwitch(
+            hasUsb
+              ? ((s.usb_auto_switch !== undefined && !s.ap_only) ? !!s.usb_auto_switch : true)
+              : false,
+          );
+        }
+      },
       () => { if (!cancelled) setState({ _err: true }); },
     );
     return () => { cancelled = true; };
@@ -116,7 +154,14 @@ export default function Wifi({ api, toast }) {
       toast && toast("Pick or type a network name first.", "err");
       return;
     }
+    const effHost = normHostname(hostname || "geelen-audio");
+    if (!isHostnameValid(effHost)) {
+      toast && toast("Hostname must be 1–31 chars [a-z0-9-], no leading/trailing hyphen.", "err");
+      return;
+    }
+    const effName = slaveName ? effHost : ((deviceName || "").trim() || effHost);
     setValidating(true);
+    let startedCountdown = false;
     try {
       const r = await api.validateWifi(target, pass);
       if (!r || !r.ok) {
@@ -127,32 +172,57 @@ export default function Wifi({ api, toast }) {
       }
       toast && toast("Credentials validated. Saving and rebooting…", "ok", 4000);
       setBusy(true);
-      await api.commitWifi();
-      setCountdown(15);
+      const payload = {
+        hostname: effHost,
+        device_name: effName,
+        snapcast_host: snapHost.trim(),
+      };
+      if (supportsUsb) payload.usb_auto_switch = !!usbAutoSwitch;
+      const c = await api.commitWifi(payload);
+      const isWin = /Windows/i.test(navigator.userAgent || "");
+      const mdnsUrl = (c && c.redirect_url) || `http://${effHost}.local/`;
+      const ipUrl = (c && c.ip_url) || (r && r.ip ? `http://${r.ip}/` : "");
+      const url = (!isWin && ipUrl) ? ipUrl : mdnsUrl;
+      setRedirectUrl(url);
+      startedCountdown = true;
+      setCountdown(8);
     } catch (e) {
       toast && toast(`Validate failed: ${e.message || e}`, "err", 5000);
     } finally {
       setValidating(false);
-      if (countdown == null) setBusy(false);
+      if (!startedCountdown) setBusy(false);
     }
   }
 
-  // Reboot countdown (purely cosmetic — we have no way to ping the device
-  // while it reboots, but a ticking number reassures the user).
+  // Reboot countdown + auto-redirect (mDNS on Windows, probed STA IP elsewhere).
   useEffect(() => {
     if (countdown == null) return;
-    if (countdown <= 0) return;
+    const targetUrl = redirectUrl || `http://${normHostname(hostname || "geelen-audio") || "geelen-audio"}.local/`;
+    if (countdown <= 0) {
+      window.location.href = targetUrl;
+      return;
+    }
+    if (countdown <= 4) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const to = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
+      fetch(`${targetUrl}api/status`, { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+        .then(() => { if (to) clearTimeout(to); window.location.href = targetUrl; })
+        .catch(() => { if (to) clearTimeout(to); });
+    }
     const t = setTimeout(() => setCountdown((n) => (n == null ? null : n - 1)), 1000);
     return () => clearTimeout(t);
-  }, [countdown]);
+  }, [countdown, redirectUrl]);
 
   if (countdown != null) {
+    const url = redirectUrl || `http://${normHostname(hostname || "geelen-audio") || "geelen-audio"}.local/`;
     return html`
-      <h1 class="page__title">Wi-Fi setup</h1>
+      <h1 class="page__title">Wi-Fi &amp; Device Setup</h1>
       <p class="page__subtitle">Device is rebooting and joining ${ssid || "your network"}.</p>
       <div class="card" style="text-align:center;padding:32px">
         <div style="font-size:42px;font-weight:600;font-family:var(--font-mono)">${Math.max(0, countdown)}</div>
-        <div class="page__subtitle">Seconds until you can reach it again at its new address.</div>
+        <div class="page__subtitle">
+          Redirecting to <a href=${url} style="color:var(--accent)">${url}</a>…
+        </div>
         <p class="page__subtitle" style="margin-top:16px">
           If you were on the <strong>Geelen-Audio</strong> setup hotspot,
           switch your phone/laptop back to your normal Wi-Fi.
@@ -241,6 +311,74 @@ export default function Wifi({ api, toast }) {
           placeholder=${state && state.sta_connected ? "(leave blank to keep current)" : "WPA2 password"}
           style="width:100%" />
       </label>
+
+      <label style="display:block;margin-top:var(--sp-3)">
+        <div class="page__subtitle" style="margin-bottom:4px">
+          Hostname <span style="opacity:.75">${hostname ? `(${hostname}.local/)` : ""}</span>
+        </div>
+        <input
+          type="text"
+          maxlength="31"
+          value=${hostname}
+          onInput=${(e) => {
+            const hn = normHostname(e.target.value);
+            setHostname(hn);
+            if (slaveName) setDeviceName(hn || "geelen-audio");
+          }}
+          placeholder="e.g. living-room"
+          style="width:100%" />
+      </label>
+
+      <label style="display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-3);cursor:pointer">
+        <span class="switch">
+          <input
+            type="checkbox"
+            checked=${slaveName}
+            onChange=${(e) => {
+              const on = e.target.checked;
+              setSlaveName(on);
+              if (on) setDeviceName(hostname || "geelen-audio");
+            }} />
+          <span class="switch__slider"></span>
+        </span>
+        <span>Slave friendly name to hostname</span>
+      </label>
+
+      <label style="display:block;margin-top:var(--sp-3)">
+        <div class="page__subtitle" style="margin-bottom:4px">Friendly name</div>
+        <input
+          type="text"
+          maxlength="31"
+          value=${slaveName ? (hostname || "geelen-audio") : deviceName}
+          readOnly=${slaveName}
+          onInput=${(e) => setDeviceName(e.target.value)}
+          placeholder="Pareto Amp"
+          style=${"width:100%" + (slaveName ? ";opacity:0.7" : "")} />
+      </label>
+
+      <label style="display:block;margin-top:var(--sp-3)">
+        <div class="page__subtitle" style="margin-bottom:4px">Snapserver <span style="opacity:.75">(optional, host or host:port)</span></div>
+        <input
+          type="text"
+          maxlength="63"
+          value=${snapHost}
+          onInput=${(e) => setSnapHost(e.target.value)}
+          placeholder="192.168.0.152"
+          style="width:100%" />
+      </label>
+
+      ${supportsUsb ? html`
+        <label style="display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-3);cursor:pointer">
+          <span class="switch">
+            <input
+              type="checkbox"
+              checked=${usbAutoSwitch}
+              onChange=${(e) => setUsbAutoSwitch(e.target.checked)} />
+            <span class="switch__slider"></span>
+          </span>
+          <span>Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays</span>
+        </label>
+      ` : ""}
 
       <div style="margin-top:var(--sp-4);display:flex;gap:8px;align-items:center">
         <button type="submit" class="btn btn--primary" disabled=${busy || validating}>

@@ -224,6 +224,22 @@ void WifiManager::enableSoftApPhy_() {
     // already running and we only changed mode — safe to continue.
     ESP_LOGD(TAG, "esp_wifi_start after soft-AP config: %s", esp_err_to_name(st));
   }
+
+  // RFC 8910 DHCP Option 114: advertise the CAPPORT JSON URI so Windows 11,
+  // iOS 14+, macOS, and Android 11+ open the setup portal directly without
+  // fighting public-domain captive probes. Pointer must outlive DHCPS.
+  if (ap_netif_) {
+    static const char kCapportUri[] = "http://192.168.4.1/.well-known/captive-portal";
+    auto* netif = static_cast<esp_netif_t*>(ap_netif_);
+    (void)esp_netif_dhcps_stop(netif);
+    esp_err_t opt_err = esp_netif_dhcps_option(
+        netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI,
+        const_cast<char*>(kCapportUri), sizeof(kCapportUri) - 1);
+    if (opt_err != ESP_OK) {
+      ESP_LOGW(TAG, "dhcps option 114 failed: %s", esp_err_to_name(opt_err));
+    }
+    (void)esp_netif_dhcps_start(netif);
+  }
 }
 
 void WifiManager::cancelStaReconnectTimer_() {
@@ -410,8 +426,14 @@ void WifiManager::dnsTask_(void* arg) {
     vTaskDelete(nullptr);
   }
 
-  // AP default is 192.168.4.1
-  const uint32_t ap_ip = inet_addr("192.168.4.1");
+  uint32_t ap_ip = inet_addr("192.168.4.1");
+  if (self->ap_netif_) {
+    esp_netif_ip_info_t ip_info{};
+    if (esp_netif_get_ip_info(static_cast<esp_netif_t*>(self->ap_netif_), &ip_info) == ESP_OK &&
+        ip_info.ip.addr != 0) {
+      ap_ip = ip_info.ip.addr;
+    }
+  }
 
   while (self->status_.ap_running) {
     uint8_t buf[512];
@@ -420,33 +442,57 @@ void WifiManager::dnsTask_(void* arg) {
     int n = recvfrom(sock, buf, sizeof(buf), 0, (sockaddr*)&from, &fromlen);
     if (n < 12) continue;
 
-    // DNS header: set QR=1, RA=1, copy ID, QDCOUNT=1, ANCOUNT=1
-    buf[2] |= 0x80;  // QR=1
-    buf[3] |= 0x80;  // RA=1
-    buf[6] = 0x00; buf[7] = 0x01;  // ANCOUNT = 1
+    // Only answer standard queries (QR=0, OPCODE=0) with QDCOUNT=1.
+    if ((buf[2] & 0xF8) != 0) continue;
+    if (buf[4] != 0 || buf[5] != 1) continue;
+
+    // Walk QNAME labels strictly by length byte so malformed names or
+    // compression pointers cannot walk out of bounds.
+    int i = 12;
+    bool qname_ok = false;
+    while (i < n) {
+      uint8_t llen = buf[i];
+      if (llen == 0) {
+        i += 1;
+        qname_ok = true;
+        break;
+      }
+      if ((llen & 0xC0) != 0) break;  // pointer in question — reject
+      i += 1 + llen;
+    }
+    if (!qname_ok || i + 4 > n) continue;
+
+    const uint16_t qtype = (uint16_t(buf[i]) << 8) | uint16_t(buf[i + 1]);
+    const uint16_t qclass = (uint16_t(buf[i + 2]) << 8) | uint16_t(buf[i + 3]);
+    const int q_end = i + 4;
+
+    // Header: QR=1, AA=1, preserve RD, RA=1, RCODE=0 (NOERROR); strip EDNS AR.
+    buf[2] = (buf[2] & 0x01) | 0x84;
+    buf[3] = 0x80;
+    buf[4] = 0x00; buf[5] = 0x01;  // QDCOUNT = 1
     buf[8] = 0x00; buf[9] = 0x00;  // NSCOUNT = 0
     buf[10] = 0x00; buf[11] = 0x00; // ARCOUNT = 0
 
-    // Find end of question section (QNAME ends with 0 byte)
-    int i = 12;
-    while (i < n && buf[i] != 0) i++;
-    i += 1;  // zero
-    if (i + 4 > n) continue;  // QTYPE+QCLASS
-    int q_end = i + 4;
+    // Answer only A/IN queries with ap_ip; for AAAA (28), HTTPS (65), SVCB (64),
+    // etc., reply NOERROR with ANCOUNT=0 so modern Windows/Edge/Chrome resolvers
+    // immediately use the IPv4 A record instead of rejecting mismatched RR types.
+    if (qtype == 1 && qclass == 1) {
+      buf[6] = 0x00; buf[7] = 0x01;  // ANCOUNT = 1
+      uint8_t ans[16];
+      ans[0] = 0xC0; ans[1] = 0x0C;
+      ans[2] = 0x00; ans[3] = 0x01; // A
+      ans[4] = 0x00; ans[5] = 0x01; // IN
+      ans[6] = 0x00; ans[7] = 0x00; ans[8] = 0x00; ans[9] = 0x1E; // TTL 30s
+      ans[10] = 0x00; ans[11] = 0x04; // RDLEN 4
+      std::memcpy(&ans[12], &ap_ip, 4);
 
-    // Append answer: name as pointer to 0x0c, type A, class IN, TTL 30, RDLEN 4, RDATA ap_ip
-    uint8_t ans[16];
-    ans[0] = 0xC0; ans[1] = 0x0C;
-    ans[2] = 0x00; ans[3] = 0x01; // A
-    ans[4] = 0x00; ans[5] = 0x01; // IN
-    ans[6] = 0x00; ans[7] = 0x00; ans[8] = 0x00; ans[9] = 0x1E; // TTL 30
-    ans[10] = 0x00; ans[11] = 0x04; // RDLEN
-    std::memcpy(&ans[12], &ap_ip, 4);
-
-    // Send response
-    if (q_end + (int)sizeof(ans) <= (int)sizeof(buf)) {
-      std::memcpy(buf + q_end, ans, sizeof(ans));
-      sendto(sock, buf, q_end + sizeof(ans), 0, (sockaddr*)&from, fromlen);
+      if (q_end + (int)sizeof(ans) <= (int)sizeof(buf)) {
+        std::memcpy(buf + q_end, ans, sizeof(ans));
+        sendto(sock, buf, q_end + sizeof(ans), 0, (sockaddr*)&from, fromlen);
+      }
+    } else {
+      buf[6] = 0x00; buf[7] = 0x00;  // ANCOUNT = 0 (NODATA)
+      sendto(sock, buf, q_end, 0, (sockaddr*)&from, fromlen);
     }
   }
 
@@ -506,6 +552,7 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
   probing_ = true;
   probe_state_ = WifiProbeState::Probing;
   probe_ok_ = false;
+  probe_ip_[0] = '\0';
   probe_disc_reason_ = 0;
   xEventGroupClearBits((EventGroupHandle_t)event_group_,
                        WIFI_CONNECTED_BIT | WIFI_GOT_IP_BIT | WIFI_FAIL_BIT);
@@ -538,6 +585,7 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
                   (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 24) & 0xff));
     std::strncpy(probe_ssid_, ssid, sizeof(probe_ssid_) - 1);
     std::strncpy(probe_pass_, pass ? pass : "", sizeof(probe_pass_) - 1);
+    std::strncpy(probe_ip_, out->ip, sizeof(probe_ip_) - 1);
     probe_ok_ = true;
     probe_state_ = WifiProbeState::Ok;
   } else if ((bits & WIFI_FAIL_BIT) != 0) {

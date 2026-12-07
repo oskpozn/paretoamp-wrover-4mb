@@ -1920,6 +1920,7 @@ static esp_err_t handle_get_wifi_state(httpd_req_t* req) {
     }
   }
 
+  auto* cfg = (ConfigManager*)req->user_ctx;
   cJSON* root = cJSON_CreateObject();
   cJSON_AddBoolToObject(root, "ap_only", ap_running && !sta_connected);
   cJSON_AddBoolToObject(root, "ap_running", ap_running);
@@ -1932,6 +1933,23 @@ static esp_err_t handle_get_wifi_state(httpd_req_t* req) {
   cJSON_AddStringToObject(root, "ap_ip", ap_ip_buf);
   cJSON_AddStringToObject(root, "state",
                           s_wifi_mgr ? s_wifi_mgr->probeStateName() : "idle");
+  cJSON_AddBoolToObject(root, "supports_usb", HAL_HAS_USB_AUDIO ? true : false);
+  if (cfg) {
+    char dn[DEV_NAME_MAX] = {0};
+    char hn[HOSTNAME_MAX] = {0};
+    char sh[SNAPCAST_HOST_MAX] = {0};
+    cfg->getDeviceName(dn, sizeof(dn));
+    cfg->getHostname(hn, sizeof(hn));
+    cfg->getSnapcastHost(sh, sizeof(sh));
+    cJSON_AddStringToObject(root, "device_name", dn);
+    cJSON_AddStringToObject(root, "hostname", hn);
+    cJSON_AddBoolToObject(root, "hostname_custom", cfg->hostnameIsCustom());
+    cJSON_AddStringToObject(root, "snapcast_host", sh);
+    cJSON_AddNumberToObject(root, "snapcast_port", cfg->getSnapcastPort());
+#if HAL_HAS_USB_AUDIO
+    cJSON_AddBoolToObject(root, "usb_auto_switch", cfg->getUsbAutoSwitchEnabled());
+#endif
+  }
   return send_json(req, root);
 }
 
@@ -1954,15 +1972,133 @@ static esp_err_t handle_post_wifi_validate(httpd_req_t* req) {
 
 static esp_err_t handle_post_wifi_commit(httpd_req_t* req) {
   if (!s_wifi_mgr) return send_err_json(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no wifi mgr");
-  (void)req;
+  auto* cfg = (ConfigManager*)req->user_ctx;
+
+  cJSON* body = nullptr;
+  if (req->content_len > 0) {
+    body = parse_body(req);
+    if (!body) return ESP_FAIL;
+  }
+
+  char host_norm[HOSTNAME_MAX] = {0};
+  bool have_host = false;
+  bool host_clear = false;
+  char dev_name[DEV_NAME_MAX] = {0};
+  bool have_name = false;
+  char snap_host[SNAPCAST_HOST_MAX] = {0};
+  bool have_snap = false;
+  uint16_t snap_port = SNAPCAST_PORT_DEFAULT;
+  bool have_snap_port = false;
+#if HAL_HAS_USB_AUDIO
+  bool have_usb_asw = false;
+  bool usb_asw = false;
+#endif
+
+  if (body) {
+    const cJSON* host_j = cJSON_GetObjectItemCaseSensitive(body, "hostname");
+    if (host_j) {
+      if (cJSON_IsNull(host_j) ||
+          (cJSON_IsString(host_j) && host_j->valuestring && !host_j->valuestring[0])) {
+        have_host = true;
+        host_clear = true;
+      } else if (cJSON_IsString(host_j) && host_j->valuestring) {
+        if (!identityNormalizeHostname(host_j->valuestring, host_norm, sizeof(host_norm))) {
+          cJSON_Delete(body);
+          return send_err_json(req, HTTPD_400_BAD_REQUEST,
+                               "hostname must be 1-31 chars [a-z0-9-], no leading/trailing hyphen");
+        }
+        have_host = true;
+      } else {
+        cJSON_Delete(body);
+        return send_err_json(req, HTTPD_400_BAD_REQUEST, "hostname must be a string or null");
+      }
+    }
+
+    const cJSON* name_j = cJSON_GetObjectItemCaseSensitive(body, "device_name");
+    if (cJSON_IsString(name_j) && name_j->valuestring && name_j->valuestring[0]) {
+      strncpy(dev_name, name_j->valuestring, sizeof(dev_name) - 1);
+      have_name = true;
+    }
+
+    const cJSON* snap_j = cJSON_GetObjectItemCaseSensitive(body, "snapcast_host");
+    if (cJSON_IsString(snap_j) && snap_j->valuestring) {
+      have_snap = true;
+      const char* s = snap_j->valuestring;
+      while (*s == ' ' || *s == '\t') ++s;
+      strncpy(snap_host, s, sizeof(snap_host) - 1);
+      size_t slen = strlen(snap_host);
+      while (slen > 0 && (snap_host[slen - 1] == ' ' || snap_host[slen - 1] == '\t')) {
+        snap_host[--slen] = '\0';
+      }
+      // Split optional trailing :port if present.
+      char* colon = strrchr(snap_host, ':');
+      if (colon && colon[1] != '\0') {
+        char* endp = nullptr;
+        long p = strtol(colon + 1, &endp, 10);
+        if (endp && *endp == '\0' && p > 0 && p <= 65535) {
+          *colon = '\0';
+          snap_port = (uint16_t)p;
+          have_snap_port = true;
+        }
+      }
+    }
+    const cJSON* port_j = cJSON_GetObjectItemCaseSensitive(body, "snapcast_port");
+    if (cJSON_IsNumber(port_j) && port_j->valueint > 0 && port_j->valueint <= 65535) {
+      snap_port = (uint16_t)port_j->valueint;
+      have_snap_port = true;
+    }
+
+#if HAL_HAS_USB_AUDIO
+    const cJSON* asw_j = cJSON_GetObjectItemCaseSensitive(body, "usb_auto_switch");
+    if (cJSON_IsBool(asw_j)) {
+      have_usb_asw = true;
+      usb_asw = cJSON_IsTrue(asw_j);
+    }
+#endif
+
+    cJSON_Delete(body);
+  }
+
+  if (cfg) {
+    if (have_name) cfg->setDeviceName(dev_name);
+    if (have_host) cfg->setHostname(host_clear ? "" : host_norm);
+    if (have_snap) cfg->setSnapcastHost(snap_host);
+    if (have_snap_port) cfg->setSnapcastPort(snap_port);
+#if HAL_HAS_USB_AUDIO
+    if (have_usb_asw) {
+      cfg->setUsbAutoSwitchEnabled(usb_asw);
+      if (usb_asw) cfg->setAudioSource(AudioSource::Usb);
+    }
+#endif
+  }
+
   if (!s_wifi_mgr->commitValidated()) {
     return send_err_json(req, HTTPD_400_BAD_REQUEST, "no successful validate in this session");
   }
+
+  char eff_host[HOSTNAME_MAX] = {0};
+  if (cfg) cfg->getHostname(eff_host, sizeof(eff_host));
+  if (!eff_host[0]) strncpy(eff_host, kFallbackHost, sizeof(eff_host) - 1);
+  char redir_url[HOSTNAME_MAX + 24] = {0};
+  snprintf(redir_url, sizeof(redir_url), "http://%s.local/", eff_host);
+
+  const char* sta_ip = s_wifi_mgr->probeIp();
+  char ip_url[32] = {0};
+  if (sta_ip && sta_ip[0]) {
+    snprintf(ip_url, sizeof(ip_url), "http://%s/", sta_ip);
+  }
+
   cJSON* out = cJSON_CreateObject();
   cJSON_AddBoolToObject(out, "ok", true);
   cJSON_AddBoolToObject(out, "reboot", true);
+  cJSON_AddStringToObject(out, "hostname", eff_host);
+  cJSON_AddStringToObject(out, "redirect_url", redir_url);
+  if (sta_ip && sta_ip[0]) {
+    cJSON_AddStringToObject(out, "ip", sta_ip);
+    cJSON_AddStringToObject(out, "ip_url", ip_url);
+  }
   esp_err_t e = send_json(req, out);
-  scheduleRestart(800);
+  scheduleRestart(1200);
   return e;
 }
 

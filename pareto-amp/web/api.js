@@ -205,8 +205,8 @@ export const api = {
     return await j("POST", "/api/wifi/validate", { ssid, pass });
   },
 
-  async commitWifi() {
-    return await j("POST", "/api/wifi/commit", {});
+  async commitWifi(opts) {
+    return await j("POST", "/api/wifi/commit", opts || {});
   },
 
   // Wi-Fi onboarding helpers used by the /wifi page and (in AP-only mode)

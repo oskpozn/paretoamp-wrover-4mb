@@ -54,6 +54,7 @@ class WifiManager {
 
   WifiProbeState probeState() const { return probe_state_; }
   const char* probeStateName() const;
+  const char* probeIp() const { return probe_ip_; }
 
   /**
    * Try `ssid`/`pass` on the STA interface without persisting to NVS and
@@ -104,6 +105,7 @@ class WifiManager {
   uint8_t probe_disc_reason_{0};
   char probe_ssid_[32]{};
   char probe_pass_[64]{};
+  char probe_ip_[16]{};
   bool probe_ok_{false};
 };
 
