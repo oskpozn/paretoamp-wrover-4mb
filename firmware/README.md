@@ -2,9 +2,9 @@
 
 Full merged factory image (bootloader + 4 MB partition table + `factory` app + SPIFFS Web UI):
 
-| File | Size | SHA-256 |
-| --- | --- | --- |
-| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `49D46A968F400817D60F8E8E52CDFBFF8D07ACD8A11F3B4338F96A5F6C93D23F` |
+| File | Size | SHA-256 | Release |
+| --- | --- | --- | --- |
+| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `49D46A968F400817D60F8E8E52CDFBFF8D07ACD8A11F3B4338F96A5F6C93D23F` | `v0.2.1.1-wrover4mb-spotify` *(newest)* |
 
 ## Flashing (from `0x0`)
 

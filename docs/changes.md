@@ -4,9 +4,11 @@ Consolidated release and implementation history for the **ESP32-WROVER (4 MB Fla
 
 ---
 
-## Prebuilt 4 MB Factory Image
+## `v0.2.1.1-wrover4mb-spotify` *(Newest)* — Spotify Connect iOS/Windows/Android Fixes & `4 s` Grace
 
-- [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `DB9B970D4DF11956E7C9ABE9903B21B5BCF754A99BB49DCFEFB6011E369F3709`) — flash at offset `0x0` (`--baud 115200`).
+- [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `49D46A968F400817D60F8E8E52CDFBFF8D07ACD8A11F3B4338F96A5F6C93D23F`) — flash at offset `0x0` (`--baud 115200`).
+- **Spotify Connect (`cspot`):** Updated Zeroconf `getInfo` (`LoginBlob.cpp`) with `clientID`, `scope: "streaming"`, `version: "2.9.0"`, `resolverVersion: "1"`, `deviceType: "Speaker"`, `supported_capabilities: 1`, `aliases: []`, `supported_drm_media_formats: []`; fixed Zeroconf decode & `APWelcome` credential sync (`Shim.cpp`, `Session.cpp`, `AuthChallenges.cpp`), added `login5` retry backoff (`AccessKeyFetcher`), fixed stale `Spirc Notify` preemption & `Load` reset order (`SpircHandler`, `TrackPlayer`, `TrackQueue`), and added `callbacksMutex` to `MercurySession` (preserving Core 0 task pinning and `reconnect()` shutdown loop).
+- **Audio Arbitrator Grace Return:** Reduced `kGraceDurationUs` from `8 s` to **`4 s`** (`4000000ULL`) in `idf_audio_arbitrator.cpp`.
 
 ---
 
@@ -19,7 +21,7 @@ Consolidated release and implementation history for the **ESP32-WROVER (4 MB Fla
   - Decoupled `cspot`, `bell`, `nanopb`, and bundled `tremor` from `sle118/squeezelite-esp32` via `cspot_sink.h`, `cspot_private.h`, and `Shim.cpp` (`GET`/`POST /spotify_info`, `_spotify-connect._tcp`, NVS credentials).
   - Updated `AccessKeyFetcher.cpp` (`login5` v3), bounds-checked `TrackQueue.cpp`, guarded PSRAM/DRAM allocation in `BellTask.h` (`500 ms` cleanup), raised `mercury_dispatcher` stack to `8 KiB`, threw immediately on `mbedtls_net_connect` errors (`TLSSocket.cpp`), lowered `cspot_player` priority to `7` (below `httpd` prio `10`), and moved `cspot_player`, `CSpotTrackQueue`, and `mercury_dispatcher` onto **Core 0** so Core 1 audio & HTTP remain uncontended.
 - **In-Place `AudioArbitrator` (`idf_audio_arbitrator.{h,cpp}`):**
-  - Fresh 4 MB builds default to `AudioSource::Network` (`Snapclient` + `AirPlay 1` + `Spotify Connect`, **8-second `EV_ARB_GRACE_EXPIRED` grace return**, `POST /api/autoswitch` live toggle).
+  - Fresh 4 MB builds default to `AudioSource::Network` (`Snapclient` + `AirPlay 1` + `Spotify Connect`, **4-second `EV_ARB_GRACE_EXPIRED` grace return**, `POST /api/autoswitch` live toggle).
   - Kept DLNA out of WROVER `Network` Auto-Switch (`auto_dlna` gated off on `CONFIG_IDF_TARGET_ESP32`) while preserving standalone `AudioSource::Dlna` mode.
 
 ---
