@@ -10,13 +10,13 @@ Adapted for **ESP32-WROVER (`4 MB` Flash / `4 MB` PSRAM)** wired to a **UDA1334A
 
 ### What This Port Delivers in 4 MB Flash / 4 MB PSRAM
 
-> **Newest release:** **`v0.2.1.1-wrover4mb-spotify`** ([`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin)) — brings iOS/Windows/Android Spotify Connect (`cspot` `login5` + `Spirc`) fixes, a **`4-second`** Auto-Switch grace return, and the full **Wi-Fi & Device Setup captive portal** (RFC 8910 DHCP Option 114 + `/setup` redirect).
+> **Newest release:** **`v0.2.1.1-wrover4mb-spotify`** ([`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin)) — brings iOS/Windows/Android Spotify Connect (`cspot` `login5` + `Spirc`) fixes, a **`4-second`** Auto-Switch grace return, the full **Wi-Fi & Device Setup captive portal** (RFC 8910 DHCP Option 114 + `/setup` redirect), and **`±3%`** rotary encoder volume steps.
 
 - **Spotify Connect (`cspot`, iOS / Windows / Android) & AirPlay 1 (RAOP):** Ported from [sle118/squeezelite-esp32](https://github.com/sle118/squeezelite-esp32) (`_raop._tcp:5000` and `_spotify-connect._tcp` via `/spotify_info`) with `cspot` pinned to **Core 0** (`prio <= 7`), updated with `librespot`-compatible Zeroconf `getInfo`, `login5` retry backoff & `APWelcome` credential sync, `Spirc` stale-`Notify` handover & `Load` ordering fixes, and mutex-guarded Mercury callbacks so Core 1 audio & HTTP remain uncontended.
 - **Captive Portal & First-Boot Onboarding:** Advertises RFC 8910 DHCP Option 114 (`/.well-known/captive-portal`), redirects Windows `/redirect` and external hosts to `http://192.168.4.1/setup`, configures Wi-Fi + `.local` Hostname + Friendly Name + Snapserver in one pass, and redirects after reboot (`8 s` countdown, probed STA IP on mobile / `.local` on Windows + Copy button).
 - **In-Place `Network` Auto-Switch (No DLNA in Auto-Switch):** Fresh boards default to `Network` (**Snapclient**) with **AirPlay 1** and **Spotify Connect** armed for live preemption + **4-second grace return**; DLNA and Bluetooth A2DP run as standalone manual modes to preserve internal DRAM (`~93 KB` free at boot via `esp_bt_mem_release`).
 - **4 MB Flash & Memory Offloads:** Custom `partitions_4mb.csv` (`3.125 MB` factory + `832 KB` SPIFFS, voice MP3 clips omitted), non-flash task stacks + A2DP resampler offloaded to PSRAM, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, and O2 stage-outer EQ loop (`dma_wait ~81%`).
-- **EC11 Rotary Encoder + Dynamic Web UI Brand:** `±1%` volume rotation, press mute, and Friendly Name synced live to browser tab `<title>` and sidebar label (`app.js`).
+- **EC11 Rotary Encoder + Dynamic Web UI Brand:** `±3%` volume rotation per detent, press mute, and Friendly Name synced live to browser tab `<title>` and sidebar label (`app.js`).
 
 ---
 
@@ -103,7 +103,7 @@ Full wiring & verification guide: [docs/hardware/amped-wrover-4mb-wiring-flashin
 ### Option A — Flash Prebuilt 4 MB Binary (`0x0`)
 
 - **Newest (`v0.2.1.1-wrover4mb-spotify`):** [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes)
-- SHA-256: `56482022567E7D5A086D583117BC3F6A08829F5B74C4FBE16C0046715E165CDC`
+- SHA-256: `16573905B79CB8BA5E64EC378A3D91AD4ED49675D056479819DDB51E1302173B`
 
 > Use **`--baud 115200`** on CP2102 USB-UART bridges to avoid dropouts. Writing at `0x0` erases NVS.
 

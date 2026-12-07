@@ -6,9 +6,10 @@ Consolidated release and implementation history for the **ESP32-WROVER (4 MB Fla
 
 ## `v0.2.1.1-wrover4mb-spotify` *(Newest)* — Spotify Connect Fixes, `4 s` Grace & Captive Portal Onboarding
 
-- [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `56482022567E7D5A086D583117BC3F6A08829F5B74C4FBE16C0046715E165CDC`) — flash at offset `0x0` (`--baud 115200`).
+- [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `16573905B79CB8BA5E64EC378A3D91AD4ED49675D056479819DDB51E1302173B`) — flash at offset `0x0` (`--baud 115200`).
 - **Spotify Connect (`cspot`):** Updated Zeroconf `getInfo` (`LoginBlob.cpp`) with `clientID`, `scope: "streaming"`, `version: "2.9.0"`, `resolverVersion: "1"`, `deviceType: "Speaker"`, `supported_capabilities: 1`, `aliases: []`, `supported_drm_media_formats: []`; fixed Zeroconf decode & `APWelcome` credential sync (`Shim.cpp`, `Session.cpp`, `AuthChallenges.cpp`), added `login5` retry backoff (`AccessKeyFetcher`), fixed stale `Spirc Notify` preemption & `Load` reset order (`SpircHandler`, `TrackPlayer`, `TrackQueue`), and added `callbacksMutex` to `MercurySession` (preserving Core 0 task pinning and `reconnect()` shutdown loop).
 - **Audio Arbitrator Grace Return:** Reduced `kGraceDurationUs` from `8 s` to **`4 s`** (`4000000ULL`) in `idf_audio_arbitrator.cpp`.
+- **EC11 Encoder Volume Step:** Increased volume step per detent from `±1%` to **`±3%`** (`kDetentVolumeStepPct = 3`) in `idf_encoder.cpp`.
 - **Wi-Fi Onboarding & Captive Portal (`idf_wifi_manager.*`, `idf_http_server.cpp`, `idf_api.cpp`, `web/pages/wifi.js`):** Added RFC 8910 DHCP Option 114 CAPPORT URI (`/.well-known/captive-portal`), strict DNS `A`/`IN` handling (`NOERROR` NODATA for `AAAA`/`HTTPS`/`SVCB`), `/setup` redirect/bounce for Windows `/redirect` and external domains in AP-only mode, `CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048`, Hostname / Friendly Name (`Slave friendly name to hostname`) / Snapserver fields on both the captive portal and `/wifi` SPA page, and `8 s` post-save auto-redirect (`http://<hostname>.local/` on Windows, probed STA IP elsewhere) with a **Copy address** button.
 
 ---

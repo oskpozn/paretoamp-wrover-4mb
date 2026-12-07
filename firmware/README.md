@@ -4,7 +4,7 @@ Full merged factory image (bootloader + 4 MB partition table + `factory` app + S
 
 | File | Size | SHA-256 | Release |
 | --- | --- | --- | --- |
-| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `56482022567E7D5A086D583117BC3F6A08829F5B74C4FBE16C0046715E165CDC` | `v0.2.1.1-wrover4mb-spotify` *(newest)* |
+| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `16573905B79CB8BA5E64EC378A3D91AD4ED49675D056479819DDB51E1302173B` | `v0.2.1.1-wrover4mb-spotify` *(newest)* |
 
 ## Flashing (from `0x0`)
 

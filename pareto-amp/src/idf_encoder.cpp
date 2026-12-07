@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Geelen Audio contributors
 //
-// Polls a Bourns PEC11R (or compatible) on Core 0. One detent is ±1% ganged
+// Polls a Bourns PEC11R (or compatible) on Core 0. One detent is ±3% ganged
 // volume. Switch release under 1 s toggles mute; hold ≥ 1 s opens pairing
 // (disconnect ACL if needed) and ignores the later release.
 
@@ -39,6 +39,7 @@ constexpr int64_t kPairHoldUs = 1000000;
 // CONFIG_FREERTOS_HZ=100, so pdMS_TO_TICKS(2)==0. vTaskDelay(0) never
 // runs IDLE0 and trips the task WDT. Wake from a 2 ms esp_timer instead.
 constexpr uint64_t kPollUs = 2000;
+constexpr int kDetentVolumeStepPct = 3;
 
 // 4 Gray-code edges per mechanical detent (PEC11R 24 PPR).
 constexpr int8_t kQuadTable[16] = {
@@ -108,7 +109,7 @@ void encoder_task(void*) {
         detents--;
       }
       if (detents != 0) {
-        int v = (int)live_pct + (int)detents;
+        int v = (int)live_pct + (int)detents * kDetentVolumeStepPct;
         if (v < 0) v = 0;
         if (v > 100) v = 100;
         live_pct = (uint8_t)v;
