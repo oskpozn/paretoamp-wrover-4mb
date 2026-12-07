@@ -124,9 +124,17 @@ void LoginBlob::loadZeroconf(const std::vector<uint8_t>& blob,
   blobSkipPosition += 1;
   auto authSize = readBlobInt(loginData);
   this->username = username;
-  this->authData =
-      std::vector<uint8_t>(loginData.begin() + blobSkipPosition,
-                           loginData.begin() + blobSkipPosition + authSize);
+  if (blobSkipPosition >= 0 &&
+      static_cast<size_t>(blobSkipPosition) + authSize <= loginData.size()) {
+    this->authData =
+        std::vector<uint8_t>(loginData.begin() + blobSkipPosition,
+                             loginData.begin() + blobSkipPosition + authSize);
+  } else {
+    this->authData.clear();
+  }
+  CSPOT_LOG(info, "Zeroconf blob decoded (user='%s' authType=%d authSize=%u dev=%s)",
+            this->username.c_str(), this->authType, (unsigned)this->authData.size(),
+            this->deviceId.c_str());
 }
 
 void LoginBlob::loadUserPass(const std::string& username,
@@ -206,7 +214,8 @@ std::string LoginBlob::buildZeroconfInfo() {
   cJSON* json_obj = cJSON_CreateObject();
   cJSON_AddNumberToObject(json_obj, "status", 101);
   cJSON_AddStringToObject(json_obj, "statusString", "OK");
-  cJSON_AddStringToObject(json_obj, "version", cspot::protocolVersion);
+  cJSON_AddNumberToObject(json_obj, "spotifyError", 0);
+  cJSON_AddStringToObject(json_obj, "version", "2.9.0");
   cJSON_AddStringToObject(json_obj, "libraryVersion", cspot::swVersion);
   cJSON_AddStringToObject(json_obj, "accountReq", "PREMIUM");
   cJSON_AddStringToObject(json_obj, "brandDisplayName", cspot::brandName);
@@ -216,14 +225,17 @@ std::string LoginBlob::buildZeroconfInfo() {
   cJSON_AddNumberToObject(json_obj, "productID", 0);
   cJSON_AddStringToObject(json_obj, "tokenType", "default");
   cJSON_AddStringToObject(json_obj, "groupStatus", "NONE");
-  cJSON_AddStringToObject(json_obj, "resolverVersion", "0");
-  cJSON_AddStringToObject(json_obj, "scope",
-                          "streaming,client-authorization-universal");
+  cJSON_AddStringToObject(json_obj, "resolverVersion", "1");
+  cJSON_AddStringToObject(json_obj, "scope", "streaming");
+  cJSON_AddStringToObject(json_obj, "clientID", "65b708073fc0480ea92a077233ca87bd");
   cJSON_AddStringToObject(json_obj, "activeUser", "");
   cJSON_AddStringToObject(json_obj, "deviceID", deviceId.c_str());
   cJSON_AddStringToObject(json_obj, "remoteName", name.c_str());
   cJSON_AddStringToObject(json_obj, "publicKey", encodedKey.c_str());
-  cJSON_AddStringToObject(json_obj, "deviceType", "deviceType");
+  cJSON_AddStringToObject(json_obj, "deviceType", "Speaker");
+  cJSON_AddNumberToObject(json_obj, "supported_capabilities", 1);
+  cJSON_AddItemToObject(json_obj, "aliases", cJSON_CreateArray());
+  cJSON_AddItemToObject(json_obj, "supported_drm_media_formats", cJSON_CreateArray());
 
   char* str = cJSON_PrintUnformatted(json_obj);
   cJSON_Delete(json_obj);
@@ -235,7 +247,7 @@ std::string LoginBlob::buildZeroconfInfo() {
   nlohmann::json obj;
   obj["status"] = 101;
   obj["statusString"] = "OK";
-  obj["version"] = cspot::protocolVersion;
+  obj["version"] = "2.9.0";
   obj["spotifyError"] = 0;
   obj["libraryVersion"] = cspot::swVersion;
   obj["accountReq"] = "PREMIUM";
@@ -246,13 +258,17 @@ std::string LoginBlob::buildZeroconfInfo() {
   obj["productID"] = 0;
   obj["tokenType"] = "default";
   obj["groupStatus"] = "NONE";
-  obj["resolverVersion"] = "0";
-  obj["scope"] = "streaming,client-authorization-universal";
+  obj["resolverVersion"] = "1";
+  obj["scope"] = "streaming";
+  obj["clientID"] = "65b708073fc0480ea92a077233ca87bd";
   obj["activeUser"] = "";
   obj["deviceID"] = deviceId;
   obj["remoteName"] = name;
   obj["publicKey"] = encodedKey;
-  obj["deviceType"] = "SPEAKER";
+  obj["deviceType"] = "Speaker";
+  obj["supported_capabilities"] = 1;
+  obj["aliases"] = nlohmann::json::array();
+  obj["supported_drm_media_formats"] = nlohmann::json::array();
 
   return obj.dump();
 #endif

@@ -32,7 +32,11 @@ std::vector<uint8_t> AuthChallenges::prepareAuthPacket(
     std::vector<uint8_t>& authData, int authType, const std::string& deviceId,
     const std::string& username) {
   // prepare authentication request proto
-  pbPutString(username, authRequest.login_credentials.username);
+  const std::string safeUser =
+      username.size() >= sizeof(authRequest.login_credentials.username)
+          ? username.substr(0, sizeof(authRequest.login_credentials.username) - 1)
+          : username;
+  pbPutString(safeUser, authRequest.login_credentials.username);
 
   std::copy(authData.begin(), authData.end(),
             authRequest.login_credentials.auth_data.bytes);

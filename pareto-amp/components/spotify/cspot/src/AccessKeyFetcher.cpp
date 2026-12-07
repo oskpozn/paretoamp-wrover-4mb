@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,11 +25,12 @@ AccessKeyFetcher::AccessKeyFetcher(std::shared_ptr<cspot::Context> ctx)
     : ctx(ctx) {}
 
 bool AccessKeyFetcher::isExpired() {
+  const long long int now = (long long int)ctx->timeProvider->getSyncedTimestamp();
   if (accessKey.empty()) {
-    return true;
+    return now >= nextRetryAtMs;
   }
 
-  if (ctx->timeProvider->getSyncedTimestamp() > expiresAt) {
+  if (now > expiresAt) {
     return true;
   }
 
@@ -71,6 +73,7 @@ void AccessKeyFetcher::updateAccessKey() {
 
   int retryCount = 3;
   bool success = false;
+  bool authRejected = false;
 
   do {
     try {
@@ -97,13 +100,20 @@ void AccessKeyFetcher::updateAccessKey() {
           }
           this->expiresAt =
               ctx->timeProvider->getSyncedTimestamp() + (uint64_t)expiresIn * 1000ULL;
+          this->nextRetryAtMs = 0;
           CSPOT_LOG(info, "Access token fetched via login5 (len=%u, ttl=%ds)",
                     (unsigned)accessKey.size(), expiresIn);
           success = true;
         } else if (loginResponse.which_response == LoginResponse_error_tag) {
-          CSPOT_LOG(error, "login5 auth error=%d (bytes=%u)",
+          CSPOT_LOG(error, "login5 auth error=%d (bytes=%u, user='%s', authLen=%u, dev=%s)",
                     (int)loginResponse.response.error,
-                    (unsigned)responseBytes.size());
+                    (unsigned)responseBytes.size(),
+                    ctx->config.username.c_str(),
+                    (unsigned)ctx->config.authData.size(),
+                    ctx->config.deviceId.c_str());
+          if (loginResponse.response.error == LoginError_INVALID_CREDENTIALS) {
+            authRejected = true;
+          }
         } else {
           CSPOT_LOG(error, "login5 unexpected response tag=%d (bytes=%u)",
                     (int)loginResponse.which_response,
@@ -121,11 +131,20 @@ void AccessKeyFetcher::updateAccessKey() {
       pb_release(LoginResponse_fields, &loginResponse);
     }
 
+    if (authRejected) {
+      break;
+    }
     if (!success && retryCount > 0) {
       BELL_SLEEP_MS(500);
     }
     retryCount--;
   } while (retryCount >= 0 && !success);
+
+  if (!success) {
+    this->nextRetryAtMs =
+        (long long int)ctx->timeProvider->getSyncedTimestamp() +
+        (authRejected ? 30000LL : 5000LL);
+  }
 
   keyPending = false;
 }

@@ -109,6 +109,7 @@ bool MercurySession::triggerTimeout() {
 }
 
 void MercurySession::unregister(uint64_t sequenceId) {
+  std::scoped_lock lock(this->callbacksMutex);
   auto callback = this->callbacks.find(sequenceId);
 
   if (callback != this->callbacks.end()) {
@@ -117,6 +118,7 @@ void MercurySession::unregister(uint64_t sequenceId) {
 }
 
 void MercurySession::unregisterAudioKey(uint32_t sequenceId) {
+  std::scoped_lock lock(this->callbacksMutex);
   auto callback = this->audioKeyCallbacks.find(sequenceId);
 
   if (callback != this->audioKeyCallbacks.end()) {
@@ -160,15 +162,21 @@ void MercurySession::handlePacket() {
     }
     case RequestType::AUDIO_KEY_FAILURE_RESPONSE:
     case RequestType::AUDIO_KEY_SUCCESS_RESPONSE: {
-      // this->lastRequestTimestamp = -1;
-
       // First four bytes mark the sequence id
       auto seqId = ntohl(extract<uint32_t>(packet.data, 0));
-
-      if (this->audioKeyCallbacks.count(seqId) > 0) {
+      AudioKeyCallback cb;
+      {
+        std::scoped_lock lock(this->callbacksMutex);
+        auto it = this->audioKeyCallbacks.find(seqId);
+        if (it != this->audioKeyCallbacks.end()) {
+          cb = std::move(it->second);
+          this->audioKeyCallbacks.erase(it);
+        }
+      }
+      if (cb) {
         auto success = static_cast<RequestType>(packet.command) ==
                        RequestType::AUDIO_KEY_SUCCESS_RESPONSE;
-        this->audioKeyCallbacks[seqId](success, packet.data);
+        cb(success, packet.data);
       }
 
       break;
@@ -179,10 +187,17 @@ void MercurySession::handlePacket() {
       CSPOT_LOG(debug, "Received mercury packet");
 
       auto response = this->decodeResponse(packet.data);
-      if (this->callbacks.count(response.sequenceId) > 0) {
-        auto seqId = response.sequenceId;
-        this->callbacks[response.sequenceId](response);
-        this->callbacks.erase(this->callbacks.find(seqId));
+      ResponseCallback cb;
+      {
+        std::scoped_lock lock(this->callbacksMutex);
+        auto it = this->callbacks.find(response.sequenceId);
+        if (it != this->callbacks.end()) {
+          cb = std::move(it->second);
+          this->callbacks.erase(it);
+        }
+      }
+      if (cb) {
+        cb(response);
       }
       break;
     }
@@ -190,8 +205,16 @@ void MercurySession::handlePacket() {
       auto response = decodeResponse(packet.data);
 
       auto uri = std::string(response.mercuryHeader.uri);
-      if (this->subscriptions.count(uri) > 0) {
-        this->subscriptions[uri](response);
+      ResponseCallback cb;
+      {
+        std::scoped_lock lock(this->callbacksMutex);
+        auto it = this->subscriptions.find(uri);
+        if (it != this->subscriptions.end()) {
+          cb = it->second;
+        }
+      }
+      if (cb) {
+        cb(response);
       }
       break;
     }
@@ -204,19 +227,28 @@ void MercurySession::failAllPending() {
   Response response = {};
   response.fail = true;
 
-  // Fail all callbacks
-  for (auto& it : this->callbacks) {
-    it.second(response);
+  std::unordered_map<uint64_t, ResponseCallback> pendingCallbacks;
+  std::unordered_map<std::string, ResponseCallback> pendingSubscriptions;
+  std::unordered_map<uint32_t, AudioKeyCallback> pendingAudioKeys;
+  {
+    std::scoped_lock lock(this->callbacksMutex);
+    pendingCallbacks.swap(this->callbacks);
+    pendingSubscriptions.swap(this->subscriptions);
+    pendingAudioKeys.swap(this->audioKeyCallbacks);
   }
 
-  // Fail all subscriptions
-  for (auto& it : this->subscriptions) {
-    it.second(response);
+  for (auto& it : pendingCallbacks) {
+    if (it.second) it.second(response);
   }
 
-  // Remove references
-  this->subscriptions = {};
-  this->callbacks = {};
+  for (auto& it : pendingSubscriptions) {
+    if (it.second) it.second(response);
+  }
+
+  const std::vector<uint8_t> emptyKey;
+  for (auto& it : pendingAudioKeys) {
+    if (it.second) it.second(false, emptyKey);
+  }
 }
 
 MercurySession::Response MercurySession::decodeResponse(
@@ -274,13 +306,15 @@ uint64_t MercurySession::executeSubscription(RequestType method,
     method = RequestType::SEND;
   }
 
-  if (method == RequestType::SUB) {
-    this->subscriptions.insert({uri, subscription});
-  }
-
   auto headerBytes = pbEncode(Header_fields, &tempMercuryHeader);
 
-  this->callbacks.insert({sequenceId, callback});
+  {
+    std::scoped_lock cbLock(this->callbacksMutex);
+    if (method == RequestType::SUB) {
+      this->subscriptions[uri] = subscription;
+    }
+    this->callbacks[sequenceId] = callback;
+  }
 
   // Structure: [Sequence size] [SequenceId] [0x1] [Payloads number]
   // [Header size] [Header] [Payloads (size + data)]
@@ -336,7 +370,10 @@ uint32_t MercurySession::requestAudioKey(const std::vector<uint8_t>& trackId,
   if (!isRunning) return 0;
   
   // Store callback
-  this->audioKeyCallbacks.insert({this->audioKeySequence, audioCallback});
+  {
+    std::scoped_lock cbLock(this->callbacksMutex);
+    this->audioKeyCallbacks[this->audioKeySequence] = audioCallback;
+  }
 
   // Structure: [FILEID] [TRACKID] [4 BYTES SEQUENCE ID] [0x00, 0x00]
   buffer.insert(buffer.end(), trackId.begin(), trackId.end());

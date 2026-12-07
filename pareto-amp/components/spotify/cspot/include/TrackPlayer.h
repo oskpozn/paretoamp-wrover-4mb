@@ -92,6 +92,8 @@ class TrackPlayer : bell::Task {
   std::atomic<bool> startPaused = false;
 
   std::mutex runningMutex;
+  std::mutex waitingTrackMutex;
+  std::shared_ptr<QueuedTrack> waitingTrack;
 
   void runTask() override;
 };

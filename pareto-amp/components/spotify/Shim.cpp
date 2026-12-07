@@ -285,7 +285,6 @@ esp_err_t cspotPlayer::handlePOST(httpd_req_t* request) {
         }
         body[total] = '\0';
 
-        url_decode_inplace(body);
         std::map<std::string, std::string> queryMap;
         char* saveptr = nullptr;
         char* key = strtok_r(body, "&", &saveptr);
@@ -293,6 +292,8 @@ esp_err_t cspotPlayer::handlePOST(httpd_req_t* request) {
           char* value = strchr(key, '=');
           if (value) {
             *value++ = '\0';
+            url_decode_inplace(key);
+            url_decode_inplace(value);
             queryMap[key] = value;
           }
           key = strtok_r(nullptr, "&", &saveptr);
@@ -300,6 +301,11 @@ esp_err_t cspotPlayer::handlePOST(httpd_req_t* request) {
         free(body);
 
         if (!queryMap.empty()) {
+          CSPOT_LOG(info, "Zeroconf POST: user='%s' tokenType='%s' blobLen=%u keyLen=%u",
+                    queryMap.count("userName") ? queryMap["userName"].c_str() : "",
+                    queryMap.count("tokenType") ? queryMap["tokenType"].c_str() : "",
+                    queryMap.count("blob") ? (unsigned)queryMap["blob"].size() : 0U,
+                    queryMap.count("clientKey") ? (unsigned)queryMap["clientKey"].size() : 0U);
           if (state.load(std::memory_order_acquire) == LINKED) {
             state.store(ABORT, std::memory_order_release);
           }
@@ -485,6 +491,8 @@ void cspotPlayer::runTask() {
 
     try {
       ctx->config.authData = ctx->session->authenticate(activeBlob);
+      ctx->config.username = activeBlob->getUserName();
+      ctx->config.deviceId = activeBlob->getDeviceId();
     } catch (const std::exception& e) {
       CSPOT_LOG(error, "Authenticate threw: %s", e.what());
       ctx->config.authData.clear();

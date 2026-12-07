@@ -132,12 +132,33 @@ void SpircHandler::handleFrame(std::vector<uint8_t>& data) {
 
   switch (playbackState->remoteFrame.typ) {
     case MessageType_kMessageTypeNotify: {
-      CSPOT_LOG(debug, "Notify frame");
+      const char* remoteIdent = playbackState->remoteFrame.ident
+                                    ? playbackState->remoteFrame.ident
+                                    : "";
+      const bool remoteActive = playbackState->remoteFrame.has_device_state &&
+                                playbackState->remoteFrame.device_state.is_active;
+      const int64_t remoteBecame =
+          (playbackState->remoteFrame.has_device_state &&
+           playbackState->remoteFrame.device_state.has_became_active_at)
+              ? playbackState->remoteFrame.device_state.became_active_at
+              : 0;
+      const int64_t ourBecame =
+          playbackState->innerFrame.device_state.has_became_active_at
+              ? playbackState->innerFrame.device_state.became_active_at
+              : 0;
+      CSPOT_LOG(debug, "Spirc Notify ident=%s active=%d remoteBecame=%lld ourBecame=%lld",
+                remoteIdent, (int)remoteActive,
+                (long long)remoteBecame, (long long)ourBecame);
 
-      // Pause the playback if another player took control
-      if (playbackState->isActive() &&
-          playbackState->remoteFrame.device_state.is_active) {
-        CSPOT_LOG(debug, "Another player took control, pausing playback");
+      // Pause playback if another player took control; ignore our own echo
+      // and stale Hello/Notify frames older than when we became active.
+      if (playbackState->isActive() && remoteActive &&
+          ctx->config.deviceId != remoteIdent) {
+        if (remoteBecame > 0 && ourBecame > 0 && remoteBecame < ourBecame) {
+          CSPOT_LOG(debug, "Ignoring stale Notify from %s", remoteIdent);
+          break;
+        }
+        CSPOT_LOG(info, "Another player took control (%s), pausing playback", remoteIdent);
         playbackState->setActive(false);
 
         this->trackPlayer->stop();
@@ -193,14 +214,15 @@ void SpircHandler::handleFrame(std::vector<uint8_t>& data) {
 
       playbackState->syncWithRemote();
 
+      // Reset before queuing so TrackPlayer does not consume the new track
+      // prior to pendingReset being latched.
+      trackPlayer->resetState();
+
       // Update track list in case we have a new one
       trackQueue->updateTracks(playbackState->remoteFrame.state.position_ms,
                                true);
 
       this->notify();
-
-      // Stop the current track, if any
-      trackPlayer->resetState();
       break;
     }
     case MessageType_kMessageTypeReplace: {

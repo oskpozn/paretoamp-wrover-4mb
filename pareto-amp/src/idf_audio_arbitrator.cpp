@@ -24,7 +24,7 @@ namespace geelen_idf {
 namespace {
 
 constexpr const char* TAG = "arb";
-constexpr uint64_t kGraceDurationUs = 8000000ULL;
+constexpr uint64_t kGraceDurationUs = 4000000ULL;
 constexpr uint32_t kAirplayPrefillMs = 240;
 constexpr uint32_t kAirplayLowWaterMs = 40;
 constexpr uint32_t kSpotifyPrefillMs = 300;
@@ -89,7 +89,7 @@ void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) 
     if (!voiceFeedbackActive()) s_engine->flush();
   }
 
-  log_heap("8s grace expired -> Snapclient");
+  log_heap("4s grace expired -> Snapclient");
   stateStreamMarkDirty();
 }
 
@@ -262,9 +262,9 @@ void AudioArbitrator::releaseOwnership(ArbOwner releaser) {
   xSemaphoreGive(s_mutex);
 
   if (s_engine && !voiceFeedbackActive()) s_engine->flush();
-  log_heap(releaser == ArbOwner::AirPlay   ? "AirPlay stopped -> GraceWait (8s)"
-           : releaser == ArbOwner::Spotify ? "Spotify stopped -> GraceWait (8s)"
-                                           : "DLNA stopped -> GraceWait (8s)");
+  log_heap(releaser == ArbOwner::AirPlay   ? "AirPlay stopped -> GraceWait (4s)"
+           : releaser == ArbOwner::Spotify ? "Spotify stopped -> GraceWait (4s)"
+                                           : "DLNA stopped -> GraceWait (4s)");
   stateStreamMarkDirty();
 }
 

@@ -328,10 +328,8 @@ void QueuedTrack::stepLoadCDNUrl(const std::string& accessKey) {
 }
 
 void QueuedTrack::expire() {
-  if (state != State::QUEUED) {
-    state = State::FAILED;
-    loadedSemaphore->give();
-  }
+  state = State::FAILED;
+  loadedSemaphore->give();
 }
 
 void QueuedTrack::stepLoadMetadata(
@@ -709,6 +707,10 @@ bool TrackQueue::updateTracks(uint32_t requestedPosition, bool initial) {
     // Push a song on the preloaded queue
     CSPOT_LOG(info, "Re-loading current track");
     queueNextTrack(0, requestedPosition);
+  }
+
+  if (processSemaphore) {
+    processSemaphore->give();
   }
 
   return cleared;

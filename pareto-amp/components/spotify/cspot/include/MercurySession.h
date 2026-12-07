@@ -116,6 +116,7 @@ class MercurySession : public bell::Task, public cspot::Session {
   std::unordered_map<uint64_t, ResponseCallback> callbacks;
   std::unordered_map<std::string, ResponseCallback> subscriptions;
   std::unordered_map<uint32_t, AudioKeyCallback> audioKeyCallbacks;
+  std::mutex callbacksMutex;
 
   uint64_t sequenceId = 1;
   uint32_t audioKeySequence = 1;

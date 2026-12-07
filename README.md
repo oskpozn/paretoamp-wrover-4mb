@@ -11,7 +11,7 @@ Adapted for **ESP32-WROVER (`4 MB` Flash / `4 MB` PSRAM)** wired to a **UDA1334A
 ### What This Port Delivers in 4 MB Flash / 4 MB PSRAM
 
 - **AirPlay 1 (RAOP) & Spotify Connect (`cspot`):** Ported from [sle118/squeezelite-esp32](https://github.com/sle118/squeezelite-esp32) (`_raop._tcp:5000` and `_spotify-connect._tcp` via `/spotify_info`) with `cspot` pinned to **Core 0** (`prio <= 7`) so Core 1 audio & HTTP remain uncontended.
-- **In-Place `Network` Auto-Switch (No DLNA in Auto-Switch):** Fresh boards default to `Network` (**Snapclient**) with **AirPlay 1** and **Spotify Connect** armed for live preemption + **8-second grace return**; DLNA and Bluetooth A2DP run as standalone manual modes to preserve internal DRAM (`~93 KB` free at boot via `esp_bt_mem_release`).
+- **In-Place `Network` Auto-Switch (No DLNA in Auto-Switch):** Fresh boards default to `Network` (**Snapclient**) with **AirPlay 1** and **Spotify Connect** armed for live preemption + **4-second grace return**; DLNA and Bluetooth A2DP run as standalone manual modes to preserve internal DRAM (`~93 KB` free at boot via `esp_bt_mem_release`).
 - **4 MB Flash & Memory Offloads:** Custom `partitions_4mb.csv` (`3.125 MB` factory + `832 KB` SPIFFS, voice MP3 clips omitted), non-flash task stacks + A2DP resampler offloaded to PSRAM, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, and O2 stage-outer EQ loop (`dma_wait ~81%`).
 - **EC11 Rotary Encoder + Dynamic Web UI Brand:** `±1%` volume rotation, press mute, and Friendly Name synced live to browser tab `<title>` and sidebar label (`app.js`).
 
@@ -67,12 +67,12 @@ stateDiagram-v2
     AirPlay1 --> SpotifyConnect: "Preempts current stream"
     SpotifyConnect --> AirPlay1: "Preempts current stream"
 
-    AirPlay1 --> GraceWait_8s: "Pause / Teardown"
-    SpotifyConnect --> GraceWait_8s: "Pause / Stop / Disc"
+    AirPlay1 --> GraceWait_4s: "Pause / Teardown"
+    SpotifyConnect --> GraceWait_4s: "Pause / Stop / Disc"
 
-    GraceWait_8s --> AirPlay1: "Resumed < 8 s"
-    GraceWait_8s --> SpotifyConnect: "Resumed < 8 s"
-    GraceWait_8s --> Snapclient: "8 s expired -> restore 750 ms prefill"
+    GraceWait_4s --> AirPlay1: "Resumed < 4 s"
+    GraceWait_4s --> SpotifyConnect: "Resumed < 4 s"
+    GraceWait_4s --> Snapclient: "4 s expired -> restore 750 ms prefill"
 ```
 
 ---

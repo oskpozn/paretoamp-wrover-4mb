@@ -84,6 +84,9 @@ void TrackPlayer::start() {
 void TrackPlayer::stop() {
   isRunning = false;
   resetState();
+  if (trackQueue && trackQueue->playableSemaphore) {
+    trackQueue->playableSemaphore->give();
+  }
   std::scoped_lock lock(runningMutex);
 }
 
@@ -93,9 +96,16 @@ void TrackPlayer::resetState(bool paused) {
   this->currentSongPlaying = false;
   this->startPaused = paused;
 
+  {
+    std::scoped_lock wtLock(waitingTrackMutex);
+    if (waitingTrack) {
+      waitingTrack->loadedSemaphore->give();
+    }
+  }
+
   std::scoped_lock lock(dataOutMutex);
 
-  CSPOT_LOG(info, "Resetting state");
+  CSPOT_LOG(info, "Resetting state (paused=%d)", (int)paused);
 }
 
 void TrackPlayer::seekMs(size_t ms) {
@@ -159,10 +169,25 @@ void TrackPlayer::runTask() {
     inFuture = trackOffset > 0;
 
     if (track->state != QueuedTrack::State::READY) {
-      track->loadedSemaphore->twait(5000);
+      {
+        std::scoped_lock wtLock(waitingTrackMutex);
+        waitingTrack = track;
+      }
+      if (!pendingReset && isRunning) {
+        track->loadedSemaphore->twait(5000);
+      }
+      {
+        std::scoped_lock wtLock(waitingTrackMutex);
+        waitingTrack.reset();
+      }
+
+      if (!isRunning || pendingReset) {
+        continue;
+      }
 
       if (track->state != QueuedTrack::State::READY) {
-        CSPOT_LOG(error, "Track failed to load, skipping it");
+        CSPOT_LOG(error, "Track failed to load (state=%d pendingReset=%d), skipping it",
+                  (int)track->state, (int)pendingReset);
         track->abandonned = true;
         this->eofCallback();
         continue;

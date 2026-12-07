@@ -73,6 +73,9 @@ void Session::connectWithRandomAp() {
 std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob) {
   // save auth blob for reconnection purposes
   authBlob = blob;
+  if (!blob->getDeviceId().empty()) {
+    deviceId = blob->getDeviceId();
+  }
   // prepare authentication request proto
   auto data = challenges->prepareAuthPacket(blob->authData, blob->authType,
                                             deviceId, blob->username);
@@ -83,13 +86,23 @@ std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob) {
   auto packet = this->shanConn->recvPacket();
   switch (packet.command) {
     case AUTH_SUCCESSFUL_COMMAND: {
-      APWelcome welcome;
-      CSPOT_LOG(debug, "Authorization successful");
+      APWelcome welcome = APWelcome_init_zero;
       pbDecode(welcome, APWelcome_fields, packet.data);
-      return std::vector<uint8_t>(welcome.reusable_auth_credentials.bytes,
-                                  welcome.reusable_auth_credentials.bytes +
-                                      welcome.reusable_auth_credentials.size);
-      break;
+      CSPOT_LOG(info, "Authorization successful (canon='%s' type=%d bytes=%u)",
+                welcome.canonical_username,
+                (int)welcome.reusable_auth_credentials_type,
+                (unsigned)welcome.reusable_auth_credentials.size);
+      if (welcome.canonical_username[0] != '\0') {
+        blob->username = std::string(welcome.canonical_username);
+      }
+      std::vector<uint8_t> creds(welcome.reusable_auth_credentials.bytes,
+                                 welcome.reusable_auth_credentials.bytes +
+                                     welcome.reusable_auth_credentials.size);
+      if (!creds.empty()) {
+        blob->authType = static_cast<int>(welcome.reusable_auth_credentials_type);
+        blob->authData = creds;
+      }
+      return creds;
     }
     case AUTH_DECLINED_COMMAND: {
       CSPOT_LOG(error, "Authorization declined");
