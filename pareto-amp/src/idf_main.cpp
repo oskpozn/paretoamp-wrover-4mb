@@ -13,6 +13,7 @@
 #include "driver/i2s_std.h"
 #include "driver/gpio.h"
 #include "cJSON.h"
+#include <atomic>
 #include <cmath>
 
 #include "audio_engine.h"
@@ -70,8 +71,12 @@ static geelen_idf::A2dpSink g_a2dp;
 // picks up the freshly-saved config on its next iteration (< ~1 s).
 // Declared weak on the caller side (idf_http_server.cpp) so that side stays
 // decoupled from Snapclient.
-void on_snapcast_config_changed() {
-  g_snap.disconnect();
+static std::atomic<bool> g_snap_cfg_dirty{false};
+
+extern "C" void on_snapcast_config_changed() {
+  g_snap_cfg_dirty.store(true, std::memory_order_release);
+  g_snap.requestDisconnect();
+  geelen_idf::stateStreamMarkDirty();
 }
 
 // Hook invoked by the HTTP server after POST /api/mode persists a new
@@ -631,6 +636,7 @@ extern "C" void app_main(void) {
                "the Snapcast section of the Web UI).");
     }
     g_snap.setEngine(&g_engine);
+    g_snap.setConfig(&g_cfg);
 
     // Snapclient task:
     //
@@ -644,6 +650,12 @@ extern "C" void app_main(void) {
           bool was_connected = false;
           int64_t last_disconnect_ms = 0;
           while (true) {
+            if (g_snap_cfg_dirty.exchange(false, std::memory_order_acq_rel)) {
+              g_snap.disconnect();
+              was_connected = false;
+              last_disconnect_ms = 0;
+              geelen_idf::stateStreamMarkDirty();
+            }
             if (geelen_idf::arbitrator().isSnapclientPaused()) {
               if (g_snap.isConnected()) {
                 g_snap.disconnect();
@@ -651,6 +663,7 @@ extern "C" void app_main(void) {
               if (was_connected) {
                 was_connected = false;
                 last_disconnect_ms = esp_timer_get_time() / 1000LL;
+                geelen_idf::stateStreamMarkDirty();
               }
               vTaskDelay(pdMS_TO_TICKS(100));
               continue;
@@ -659,6 +672,7 @@ extern "C" void app_main(void) {
               if (was_connected) {
                 was_connected = false;
                 last_disconnect_ms = esp_timer_get_time() / 1000LL;
+                geelen_idf::stateStreamMarkDirty();
               }
               if (last_disconnect_ms != 0) {
                 const int64_t now_ms = esp_timer_get_time() / 1000LL;
@@ -682,6 +696,7 @@ extern "C" void app_main(void) {
                 continue;
               }
               was_connected = true;
+              geelen_idf::stateStreamMarkDirty();
             }
             g_snap.tick();
           }

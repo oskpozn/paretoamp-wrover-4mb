@@ -82,6 +82,7 @@ export default function Wifi({ api, toast }) {
           setHostname(hn);
           setSlaveName(slaved);
           setDeviceName(slaved ? hn : (dn || hn));
+          if (s.sta_connected && s.ssid) setSsid(s.ssid);
           setSnapHost(
             s.snapcast_host
               ? s.snapcast_host + (s.snapcast_port && s.snapcast_port !== 1704 ? `:${s.snapcast_port}` : "")
@@ -363,7 +364,7 @@ export default function Wifi({ api, toast }) {
           maxlength="63"
           value=${snapHost}
           onInput=${(e) => setSnapHost(e.target.value)}
-          placeholder="192.168.0.152"
+          placeholder="Optional — leave blank if unused"
           style="width:100%" />
       </label>
 

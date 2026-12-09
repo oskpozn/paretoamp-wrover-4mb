@@ -544,7 +544,13 @@ bool WifiManager::probeCredentials(const char* ssid, const char* pass, uint32_t 
 
   wifi_config_t trial{};
   std::strncpy((char*)trial.sta.ssid, ssid, sizeof(trial.sta.ssid) - 1);
-  std::strncpy((char*)trial.sta.password, pass ? pass : "", sizeof(trial.sta.password) - 1);
+  const char* eff_pass = pass;
+  if ((!eff_pass || eff_pass[0] == '\0') &&
+      std::strcmp(ssid, (const char*)saved.sta.ssid) == 0 &&
+      saved.sta.password[0] != '\0') {
+    eff_pass = (const char*)saved.sta.password;
+  }
+  std::strncpy((char*)trial.sta.password, eff_pass ? eff_pass : "", sizeof(trial.sta.password) - 1);
   trial.sta.threshold.authmode = WIFI_AUTH_OPEN;
   trial.sta.pmf_cfg.capable = true;
   trial.sta.pmf_cfg.required = false;

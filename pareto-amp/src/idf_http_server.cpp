@@ -134,7 +134,7 @@ R"raw(.</p>
     <label for="dname">Friendly name</label>
     <input id="dname" name="dname" maxlength="31" placeholder="Pareto Amp" readonly />
     <label for="snap">Snapserver <span class="muted">(optional, host or host:port)</span></label>
-    <input id="snap" name="snap" maxlength="63" placeholder="192.168.0.152" />
+    <input id="snap" name="snap" maxlength="63" placeholder="Optional — leave blank if unused" />
     <label class="swrow" id="usb_asw_row">
       <span class="sw"><input type="checkbox" id="usb_asw" checked /><i></i></span>
       <span>Keep USB soundcard active by default; mute USB when Snapcast, AirPlay 1, DLNA, or Spotify plays</span>

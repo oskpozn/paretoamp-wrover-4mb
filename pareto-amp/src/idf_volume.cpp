@@ -11,6 +11,7 @@
 #include "idf_audio_arbitrator.h"
 #include "idf_config_manager.h"
 #include "idf_led.h"
+#include "idf_snapclient.h"
 #include "idf_spotify.h"
 #include "idf_state_stream.h"
 #include "idf_usb_audio.h"
@@ -69,7 +70,9 @@ void computeScaledMasterLR(uint8_t target_pct, uint8_t* out_l, uint8_t* out_r) {
 
 void pushToRemote(VolProto p, uint8_t pct, bool muted) {
   const uint8_t eff = muted ? 0 : pct;
-  if (p == VolProto::Spotify) {
+  if (p == VolProto::Snapclient) {
+    snapclientSetRemoteVolumePct(pct, muted);
+  } else if (p == VolProto::Spotify) {
     spotifySetRemoteVolumePct(eff);
   } else if (p == VolProto::AirPlay) {
     airplaySetRemoteVolumePct(eff);
@@ -254,8 +257,8 @@ void volumeOnEncoderLive(uint8_t pct, bool muted) {
     const size_t idx = static_cast<size_t>(active);
     s_proto_vol[idx].store(pct, std::memory_order_release);
     s_proto_muted[idx].store(muted, std::memory_order_release);
-    if (active == VolProto::Usb) {
-      pushToRemote(VolProto::Usb, pct, muted);
+    if (active == VolProto::Usb || active == VolProto::Snapclient) {
+      pushToRemote(active, pct, muted);
     }
   }
   uint8_t l = pct, r = pct;

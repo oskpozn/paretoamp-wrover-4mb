@@ -19,6 +19,7 @@
 #include "idf_airplay.h"
 #include "idf_spotify.h"
 #include "idf_audio_arbitrator.h"
+#include "idf_snapclient.h"
 #include "idf_state_stream.h"
 #include "idf_dlna.h"
 #include "idf_usb_audio.h"
@@ -481,6 +482,7 @@ cJSON* buildStateJson(ConfigManager* cfg) {
   cfg->getSnapcastHost(host, sizeof(host));
   cJSON_AddStringToObject(snap, "host", host);
   cJSON_AddNumberToObject(snap, "port", cfg->getSnapcastPort());
+  cJSON_AddBoolToObject(snap, "connected", snapclientIsConnected());
   cJSON_AddItemToObject(root, "snapcast", snap);
 
   cJSON* dlna = cJSON_CreateObject();
@@ -1041,13 +1043,19 @@ static esp_err_t handle_post_snapcast(httpd_req_t* req) {
   cfg->setSnapcastPort((uint16_t)port);
   cJSON_Delete(body);
 
-  if (&on_snapcast_config_changed) on_snapcast_config_changed();
+  char host_buf[SNAPCAST_HOST_MAX] = {0};
+  cfg->getSnapcastHost(host_buf, sizeof(host_buf));
 
-  ESP_LOGI(TAG, "Snapcast host=%s port=%d saved via JSON API", host, port);
+  cfg->save();
+  if (&on_snapcast_config_changed) on_snapcast_config_changed();
+  stateStreamMarkDirty();
+
+  ESP_LOGI(TAG, "Snapcast host=%s port=%d saved via JSON API", host_buf, port);
 
   cJSON* rj = cJSON_CreateObject();
-  cJSON_AddStringToObject(rj, "host", host);
+  cJSON_AddStringToObject(rj, "host", host_buf);
   cJSON_AddNumberToObject(rj, "port", port);
+  cJSON_AddBoolToObject(rj, "connected", snapclientIsConnected());
   return send_json(req, rj);
 }
 

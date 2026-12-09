@@ -374,8 +374,9 @@ export default function Overview({ api, navigate, toast }) {
               : ""}
           </div>
           <dl class="kv" style="margin-top:var(--sp-3)">
-            <dt>Host</dt><dd>${state.snapcast?.host || "(not set)"}</dd>
+            <dt>Host</dt><dd>${state.snapcast?.host || "No server detected"}</dd>
             <dt>Port</dt><dd>${state.snapcast?.port ?? 1704}</dd>
+            <dt>Server</dt><dd>${state.snapcast?.connected ? "Connected" : "No server detected"}</dd>
           </dl>
           ${(state.supports_airplay || state.supports_spotify)
             ? html`

@@ -125,14 +125,20 @@ function SnapcastSettings({ state, onSave, onToggleAutoSwitch, api, toast, busy 
               : ""}
           </div>`
         : ""}
+      <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3); margin-bottom: var(--sp-3);">
+        <span class="field__label" style="margin:0">Server status</span>
+        <span class=${"pill " + (state.snapcast?.connected ? "pill--ok" : "pill--warn")}>
+          ${state.snapcast?.connected ? "Server connected" : "No server detected"}
+        </span>
+      </div>
       <div class="field">
-        <label class="field__label" for="snap-host">Server host</label>
+        <label class="field__label" for="snap-host">Server host <span style="opacity:.75;font-weight:400">(optional)</span></label>
         <input
           id="snap-host"
           class="input"
           type="text"
           value=${host}
-          placeholder="snapserver.local or 10.0.80.34"
+          placeholder="Optional — leave blank if unused"
           onInput=${(e) => { setHost(e.target.value); setDirty(true); }}
           disabled=${busy}
         />
@@ -151,8 +157,8 @@ function SnapcastSettings({ state, onSave, onToggleAutoSwitch, api, toast, busy 
       </div>
       <button
         class="btn btn--primary"
-        disabled=${busy || !dirty || !host}
-        onClick=${() => onSave({ host, port })}>
+        disabled=${busy || !dirty}
+        onClick=${() => onSave({ host: host.trim(), port })}>
         Save Snapcast settings
       </button>
     </div>
