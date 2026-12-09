@@ -938,7 +938,7 @@ bool HttpServer::begin(ConfigManager* cfg, WifiManager* wifi) {
   // Phase 1+ registers many /api/* handlers + legacy + 11 captive probes +
   // 2 SSE + static /*. Bluetooth GET/POST added two more (~49 without DLNA).
   // DLNA adds 8. 48 overflowed: `/*` never registered, so `/pages/*.js` 404'd.
-  config.max_uri_handlers = 64;
+  config.max_uri_handlers = 72;
   // Enable wildcard matching so `/*` actually fires for /foo.js.gz, /vendor/…,
   // /pages/…. Without this the catch-all only matches the literal string `/*`.
   config.uri_match_fn = httpd_uri_match_wildcard;

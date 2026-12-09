@@ -41,6 +41,7 @@
 #include "idf_mode_manager.h"
 #include "idf_led.h"
 #include "idf_encoder.h"
+#include "idf_volume.h"
 #include "idf_identity.h"
 #include "idf_mdns.h"
 #include "hal/hal_board.h"
@@ -90,27 +91,7 @@ namespace geelen_idf { void scheduleRestart(unsigned delay_ms); }
 // also called from app_main at boot so the engine starts with the saved
 // values rather than its 100/100 constructor default.
 static void apply_volume_from_cfg() {
-  const bool muted = g_cfg.isMuted();
-  const int live = geelen_idf::a2dpLiveVolumePct();
-  const uint8_t pct = live >= 0 ? (uint8_t)live
-                                : (g_cfg.getVolumeL() > g_cfg.getVolumeR() ? g_cfg.getVolumeL()
-                                                                          : g_cfg.getVolumeR());
-  if (geelen_hal::dacHasHwVolume()) {
-    // Louder: TAS 0x4C is the fader. Engine stays at unity so PCM is not
-    // faded twice. Mute is TAS 0xFF plus engine mute.
-    g_engine.setVolumeLR(100, 100);
-    g_engine.setMuted(muted);
-    geelen_hal::dacSetVolume(muted ? 0 : pct);
-  } else {
-    g_engine.setVolumeLR(g_cfg.getVolumeL(), g_cfg.getVolumeR());
-    g_engine.setMuted(muted);
-    geelen_hal::dacSetVolume(100);
-  }
-  geelen_idf::a2dpNotifyLocalVolume();
-  geelen_idf::ledShowVolume(pct, muted);
-  ESP_LOGI("geelen", "volume L=%u R=%u muted=%d pct=%u hw_vol=%d live=%d",
-           (unsigned)g_cfg.getVolumeL(), (unsigned)g_cfg.getVolumeR(),
-           (int)muted, (unsigned)pct, (int)geelen_hal::dacHasHwVolume(), live);
+  geelen_idf::volumeOnMasterChanged();
 }
 static void apply_channels_from_cfg() {
   g_engine.setChannels(
@@ -128,17 +109,11 @@ static void apply_channels_from_cfg() {
 extern "C" void on_volume_changed()   { apply_volume_from_cfg(); }
 extern "C" void on_channels_changed() { apply_channels_from_cfg(); }
 extern "C" void on_led_changed()      { geelen_idf::ledTakeoverUser(); }
+extern "C" void on_audio_stats_log_changed() {
+  g_engine.setStatsLogEnabled(g_cfg.getAudioStatsLogEnabled());
+}
 extern "C" void on_encoder_volume_live(uint8_t pct, bool muted) {
-  if (geelen_hal::dacHasHwVolume()) {
-    g_engine.setVolumeLR(100, 100);
-    g_engine.setMuted(muted);
-    geelen_hal::dacSetVolume(muted ? 0 : pct);
-  } else {
-    g_engine.setVolumeLR(pct, pct);
-    g_engine.setMuted(muted);
-  }
-  geelen_idf::ledShowVolume(pct, muted);
-  geelen_idf::a2dpNotifyLocalVolume();
+  geelen_idf::volumeOnEncoderLive(pct, muted);
 }
 
 /** Called from `idf_api.cpp` appendSystemMetrics — forwards to `g_engine`. */
@@ -490,8 +465,10 @@ extern "C" void app_main(void) {
     return;
   }
   g_engine.setI2SChannel((void*)g_i2s_tx);
+  g_engine.setStatsLogEnabled(g_cfg.getAudioStatsLogEnabled());
   // Apply the saved audio state to the engine before the amp goes live so
   // the very first buffer played respects the user's persisted settings.
+  geelen_idf::volumeInit(&g_engine, &g_cfg);
   apply_volume_from_cfg();
   apply_channels_from_cfg();
   apply_eq_from_cfg();
@@ -520,14 +497,15 @@ extern "C" void app_main(void) {
   // waiting here — on cold boot without saved credentials this runs
   // before netif has an IP and send_alive_burst() then spews a useless
   // 0.0.0.0 LOCATION until the next announce interval.
-#if !CONFIG_IDF_TARGET_ESP32 && (HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY)
+#if HAL_HAS_AIRPLAY || HAL_HAS_SPOTIFY
+  const bool arb_mode = (src == geelen_idf::AudioSource::Network);
   const bool auto_dlna =
-      (src == geelen_idf::AudioSource::Network) && g_cfg.getAutoSwitchEnabled();
+      arb_mode && g_cfg.getAutoSwitchEnabled() && g_cfg.getArbMixDlna();
   const bool start_dlna =
-      (g_cfg.getDlnaEnabled() || src == geelen_idf::AudioSource::Dlna || auto_dlna) &&
-      src != geelen_idf::AudioSource::TestTone;
+      ((!arb_mode && g_cfg.getDlnaEnabled()) || src == geelen_idf::AudioSource::Dlna || auto_dlna) &&
+      src != geelen_idf::AudioSource::TestTone &&
+      src != geelen_idf::AudioSource::Bluetooth;
 #else
-  // On ESP32-WROVER, DLNA/Auto-Switch must never run in Bluetooth or other standalone modes.
   const bool start_dlna =
       (src == geelen_idf::AudioSource::Dlna) ||
       (src == geelen_idf::AudioSource::Network && g_cfg.getDlnaEnabled());
@@ -619,9 +597,19 @@ extern "C" void app_main(void) {
     arb_hooks.stop_airplay_session = &geelen_idf::airplayStopSession;
     arb_hooks.set_airplay_enabled = &geelen_idf::airplaySetEnabled;
     arb_hooks.stop_dlna_playback = &geelen_idf::dlna::stopPlayback;
+    arb_hooks.set_dlna_enabled = [](bool en) {
+      if (en) {
+        geelen_idf::dlna::start((httpd_handle_t)g_http.nativeHandle(), &g_cfg);
+      } else {
+        geelen_idf::dlna::stopPlayback();
+        geelen_idf::dlna::stop();
+      }
+    };
     arb_hooks.stop_spotify_session = &geelen_idf::spotifyStopSession;
     arb_hooks.set_spotify_enabled = &geelen_idf::spotifySetEnabled;
+    arb_hooks.restore_local_volume = []() { geelen_idf::volumeOnOwnerRestored(); };
     geelen_idf::arbitrator().init(&g_engine, &g_cfg, arb_hooks);
+    geelen_idf::volumeOnSettingsChanged();
 #if HAL_HAS_AIRPLAY
     if (!geelen_idf::airplayStart(&g_engine, &g_cfg)) {
       ESP_LOGW("geelen", "AirPlay background listener failed to start");

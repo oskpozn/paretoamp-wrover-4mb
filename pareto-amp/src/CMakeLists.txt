@@ -37,6 +37,7 @@ idf_component_register(
     "idf_mode_manager.cpp"
     "idf_led.cpp"
     "idf_encoder.cpp"
+    "idf_volume.cpp"
     "idf_identity.cpp"
     "idf_mdns.cpp"
     # Hardware Abstraction Layer sources. Both DAC backends are always compiled;

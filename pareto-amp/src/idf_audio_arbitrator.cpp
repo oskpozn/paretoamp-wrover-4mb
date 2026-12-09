@@ -38,6 +38,10 @@ esp_timer_handle_t s_grace_timer = nullptr;
 
 std::atomic<bool> s_active{false};
 std::atomic<bool> s_enabled{true};
+std::atomic<bool> s_mix_airplay{true};
+std::atomic<bool> s_mix_dlna{true};
+std::atomic<bool> s_mix_spotify{true};
+std::atomic<bool> s_mix_snap{true};
 std::atomic<ArbOwner> s_owner{ArbOwner::Snapclient};
 std::atomic<ArbState> s_state{ArbState::Snapclient};
 ArbOwner s_last_non_snap = ArbOwner::Snapclient;
@@ -84,6 +88,9 @@ void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) 
     s_hooks.stop_spotify_session();
   }
 
+  if (s_hooks.restore_local_volume) {
+    s_hooks.restore_local_volume();
+  }
   if (s_engine) {
     s_engine->setPrefillConfig(geelen::AUDIO_PREFILL_MS, geelen::AUDIO_LOW_WATER_MS);
     if (!voiceFeedbackActive()) s_engine->flush();
@@ -91,6 +98,39 @@ void on_grace_expired_event(void*, esp_event_base_t, int32_t, void* event_data) 
 
   log_heap("4s grace expired -> Snapclient");
   stateStreamMarkDirty();
+}
+
+bool isProtocolAllowed(ArbOwner o) {
+  if (o == ArbOwner::Snapclient) return true;
+  if (!s_enabled.load(std::memory_order_acquire)) return false;
+  switch (o) {
+    case ArbOwner::AirPlay:    return s_mix_airplay.load(std::memory_order_acquire);
+    case ArbOwner::DLNA:       return s_mix_dlna.load(std::memory_order_acquire);
+    case ArbOwner::Spotify:    return s_mix_spotify.load(std::memory_order_acquire);
+    case ArbOwner::Snapclient: return true;
+  }
+  return false;
+}
+
+void stopSessionForOwner(ArbOwner owner) {
+  if (owner == ArbOwner::AirPlay && s_hooks.stop_airplay_session) {
+    s_hooks.stop_airplay_session();
+  } else if (owner == ArbOwner::DLNA && s_hooks.stop_dlna_playback) {
+    s_hooks.stop_dlna_playback();
+  } else if (owner == ArbOwner::Spotify && s_hooks.stop_spotify_session) {
+    s_hooks.stop_spotify_session();
+  }
+}
+
+void applyPrefillForOwner(ArbOwner owner) {
+  if (!s_engine) return;
+  if (owner == ArbOwner::AirPlay) {
+    s_engine->setPrefillConfig(kAirplayPrefillMs, kAirplayLowWaterMs);
+  } else if (owner == ArbOwner::Spotify) {
+    s_engine->setPrefillConfig(kSpotifyPrefillMs, kSpotifyLowWaterMs);
+  } else {
+    s_engine->setPrefillConfig(geelen::AUDIO_PREFILL_MS, geelen::AUDIO_LOW_WATER_MS);
+  }
 }
 
 }  // namespace
@@ -111,11 +151,24 @@ void AudioArbitrator::init(geelen::AudioEngine* engine, ConfigManager* cfg,
 
   const bool en = cfg ? cfg->getAutoSwitchEnabled() : true;
   s_enabled.store(en, std::memory_order_release);
+  s_mix_airplay.store(cfg ? cfg->getArbMixAirPlay() : true, std::memory_order_release);
+  s_mix_dlna.store(cfg ? cfg->getArbMixDlna() : true, std::memory_order_release);
+  s_mix_spotify.store(cfg ? cfg->getArbMixSpotify() : true, std::memory_order_release);
+  s_mix_snap.store(cfg ? cfg->getArbMixSnap() : true, std::memory_order_release);
   s_owner.store(ArbOwner::Snapclient, std::memory_order_release);
   s_state.store(ArbState::Snapclient, std::memory_order_release);
   s_last_non_snap = ArbOwner::Snapclient;
   s_grace_epoch = 0;
   s_active.store(true, std::memory_order_release);
+  if (s_hooks.set_airplay_enabled) {
+    s_hooks.set_airplay_enabled(en && s_mix_airplay.load(std::memory_order_acquire));
+  }
+  if (s_hooks.set_dlna_enabled) {
+    s_hooks.set_dlna_enabled(en && s_mix_dlna.load(std::memory_order_acquire));
+  }
+  if (s_hooks.set_spotify_enabled) {
+    s_hooks.set_spotify_enabled(en && s_mix_spotify.load(std::memory_order_acquire));
+  }
   log_heap("arbitrator initialized");
 }
 
@@ -137,12 +190,15 @@ void AudioArbitrator::setEnabled(bool en) {
     return;
   }
 
+  bool was_airplay = false;
   bool was_dlna = false;
   bool was_spotify = false;
   if (!en) {
     s_grace_epoch++;
     if (s_grace_timer) (void)esp_timer_stop(s_grace_timer);
     const ArbState st = s_state.load(std::memory_order_relaxed);
+    was_airplay = (st == ArbState::AirPlay ||
+                   (st == ArbState::GraceWait && s_last_non_snap == ArbOwner::AirPlay));
     was_dlna = (st == ArbState::DLNA ||
                 (st == ArbState::GraceWait && s_last_non_snap == ArbOwner::DLNA));
     was_spotify = (st == ArbState::Spotify ||
@@ -154,20 +210,77 @@ void AudioArbitrator::setEnabled(bool en) {
 
   if (!en) {
     if (s_hooks.set_airplay_enabled) s_hooks.set_airplay_enabled(false);
+    if (s_hooks.set_dlna_enabled) s_hooks.set_dlna_enabled(false);
     if (s_hooks.set_spotify_enabled) s_hooks.set_spotify_enabled(false);
+    if (was_airplay && s_hooks.stop_airplay_session) s_hooks.stop_airplay_session();
     if (was_dlna && s_hooks.stop_dlna_playback) s_hooks.stop_dlna_playback();
     if (was_spotify && s_hooks.stop_spotify_session) s_hooks.stop_spotify_session();
+    if (s_hooks.restore_local_volume) s_hooks.restore_local_volume();
     if (s_engine) {
-      s_engine->setPrefillConfig(geelen::AUDIO_PREFILL_MS, geelen::AUDIO_LOW_WATER_MS);
+      applyPrefillForOwner(ArbOwner::Snapclient);
       if (!voiceFeedbackActive()) s_engine->flush();
     }
     log_heap("auto-switch DISABLED -> Snapclient");
   } else {
-    if (s_hooks.set_airplay_enabled) s_hooks.set_airplay_enabled(true);
-    if (s_hooks.set_spotify_enabled) s_hooks.set_spotify_enabled(true);
+    if (s_hooks.set_airplay_enabled) {
+      s_hooks.set_airplay_enabled(s_mix_airplay.load(std::memory_order_acquire));
+    }
+    if (s_hooks.set_dlna_enabled) {
+      s_hooks.set_dlna_enabled(s_mix_dlna.load(std::memory_order_acquire));
+    }
+    if (s_hooks.set_spotify_enabled) {
+      s_hooks.set_spotify_enabled(s_mix_spotify.load(std::memory_order_acquire));
+    }
     log_heap("auto-switch ENABLED");
   }
 
+  stateStreamMarkDirty();
+}
+
+void AudioArbitrator::applyMixer(bool airplay, bool dlna, bool spotify, bool snapclient) {
+  s_mix_airplay.store(airplay, std::memory_order_release);
+  s_mix_dlna.store(dlna, std::memory_order_release);
+  s_mix_spotify.store(spotify, std::memory_order_release);
+  s_mix_snap.store(snapclient, std::memory_order_release);
+
+  if (!s_active.load(std::memory_order_acquire) || !s_mutex) return;
+
+  const bool en = s_enabled.load(std::memory_order_acquire);
+  const bool eff_ap = en && airplay;
+  const bool eff_dlna = en && dlna;
+  const bool eff_spot = en && spotify;
+
+  bool preempted = false;
+  ArbOwner victim = ArbOwner::Snapclient;
+  xSemaphoreTake(s_mutex, portMAX_DELAY);
+  const ArbState st = s_state.load(std::memory_order_relaxed);
+  const bool block_ap = (!eff_ap && (st == ArbState::AirPlay || (st == ArbState::GraceWait && s_last_non_snap == ArbOwner::AirPlay)));
+  const bool block_dlna = (!eff_dlna && (st == ArbState::DLNA || (st == ArbState::GraceWait && s_last_non_snap == ArbOwner::DLNA)));
+  const bool block_spot = (!eff_spot && (st == ArbState::Spotify || (st == ArbState::GraceWait && s_last_non_snap == ArbOwner::Spotify)));
+  if (block_ap || block_dlna || block_spot) {
+    victim = (st == ArbState::GraceWait) ? s_last_non_snap : s_owner.load(std::memory_order_relaxed);
+    s_grace_epoch++;
+    if (s_grace_timer) (void)esp_timer_stop(s_grace_timer);
+    s_owner.store(ArbOwner::Snapclient, std::memory_order_release);
+    s_state.store(ArbState::Snapclient, std::memory_order_release);
+    preempted = true;
+  }
+  xSemaphoreGive(s_mutex);
+
+  if (s_hooks.set_airplay_enabled) s_hooks.set_airplay_enabled(eff_ap);
+  if (s_hooks.set_dlna_enabled) s_hooks.set_dlna_enabled(eff_dlna);
+  if (s_hooks.set_spotify_enabled) s_hooks.set_spotify_enabled(eff_spot);
+
+  if (preempted) {
+    stopSessionForOwner(victim);
+    if (s_hooks.restore_local_volume) s_hooks.restore_local_volume();
+    if (s_engine) {
+      applyPrefillForOwner(ArbOwner::Snapclient);
+      if (!voiceFeedbackActive()) s_engine->flush();
+    }
+  }
+  ESP_LOGI(TAG, "mixer updated: ap=%d dlna=%d spot=%d (arb_en=%d state=%s)",
+           (int)eff_ap, (int)eff_dlna, (int)eff_spot, (int)en, stateName());
   stateStreamMarkDirty();
 }
 
@@ -177,13 +290,13 @@ bool AudioArbitrator::isEnabled() const {
 
 bool AudioArbitrator::requestOwnership(ArbOwner requester) {
   if (!s_active.load(std::memory_order_acquire) || !s_mutex) return true;
-  if (requester != ArbOwner::Snapclient && !s_enabled.load(std::memory_order_acquire)) {
-    ESP_LOGW(TAG, "takeover rejected (auto-switch disabled, requester=%u)", (unsigned)requester);
+  if (!isProtocolAllowed(requester)) {
+    ESP_LOGW(TAG, "takeover rejected (disabled in auto-switch/mixer, requester=%u)", (unsigned)requester);
     return false;
   }
 
   xSemaphoreTake(s_mutex, portMAX_DELAY);
-  if (requester != ArbOwner::Snapclient && !s_enabled.load(std::memory_order_relaxed)) {
+  if (!isProtocolAllowed(requester)) {
     xSemaphoreGive(s_mutex);
     return false;
   }
@@ -222,6 +335,9 @@ bool AudioArbitrator::requestOwnership(ArbOwner requester) {
   if (stop_airplay && s_hooks.stop_airplay_session) s_hooks.stop_airplay_session();
   if (stop_dlna && s_hooks.stop_dlna_playback) s_hooks.stop_dlna_playback();
   if (stop_spotify && s_hooks.stop_spotify_session) s_hooks.stop_spotify_session();
+  if (stop_snap && requester != ArbOwner::Snapclient && s_hooks.restore_local_volume) {
+    s_hooks.restore_local_volume();
+  }
 
   if (s_engine) {
     if (!voiceFeedbackActive()) s_engine->flush();

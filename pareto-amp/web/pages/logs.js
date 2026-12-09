@@ -45,13 +45,15 @@ function formatWallClock(ms) {
          "." + String(d.getMilliseconds()).padStart(3, "0");
 }
 
-export default function Logs({ toast }) {
+export default function Logs({ api, toast }) {
   const [entries, setEntries] = useState([]);
   const [minLevel, setMinLevel] = useState("I");
   const [tagFilter, setTagFilter] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
   const [connected, setConnected] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [audioStatsLog, setAudioStatsLog] = useState(false);
+  const [statsBusy, setStatsBusy] = useState(false);
 
   const listRef = useRef(null);
   const bufferRef = useRef([]); // full history, trimmed to MAX_BUFFER
@@ -63,6 +65,34 @@ export default function Logs({ toast }) {
     pausedRef.current = paused;
     if (!paused) setEntries(bufferRef.current.slice());
   }, [paused]);
+
+  // Sync the persisted 1 s [Audio] telemetry log toggle with /api/state SSE.
+  useEffect(() => {
+    if (!api || !api.subscribeState) return undefined;
+    return api.subscribeState((s) => {
+      if (s && s.audio_stats_log !== undefined) {
+        setAudioStatsLog(!!s.audio_stats_log);
+      }
+    });
+  }, [api]);
+
+  async function toggleAudioStats(enabled) {
+    if (!api || !api.setAudioStatsLog || statsBusy) return;
+    setStatsBusy(true);
+    const prev = audioStatsLog;
+    setAudioStatsLog(!!enabled);
+    try {
+      const r = await api.setAudioStatsLog(!!enabled);
+      const next = r && r.enabled !== undefined ? !!r.enabled : !!enabled;
+      setAudioStatsLog(next);
+      toast && toast(`[Audio] 1s log ${next ? "enabled" : "disabled"}`, "ok");
+    } catch (e) {
+      setAudioStatsLog(prev);
+      toast && toast(`Failed: ${e.message || e}`, "err");
+    } finally {
+      setStatsBusy(false);
+    }
+  }
 
   // Open / tear down the SSE connection once per mount (pause only gates UI updates).
   useEffect(() => {
@@ -163,6 +193,15 @@ export default function Logs({ toast }) {
           <input type="checkbox" checked=${paused}
                  onChange=${(e) => setPaused(e.target.checked)} />
           Pause
+        </label>
+        <label style="display:flex; align-items:center; gap: var(--sp-2); color:var(--fg-1); font-size: 13px; cursor:pointer;"
+               title="Emit [Audio] ring fill, underrun, and dma_wait% stats every 1 s">
+          <span class="switch">
+            <input type="checkbox" checked=${audioStatsLog} disabled=${statsBusy}
+                   onChange=${(e) => toggleAudioStats(e.target.checked)} />
+            <span class="switch__slider"></span>
+          </span>
+          [Audio] 1s log
         </label>
 
         <div class="logs-toolbar__group logs-toolbar__group--end">

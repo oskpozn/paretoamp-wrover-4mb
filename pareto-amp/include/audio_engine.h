@@ -75,6 +75,7 @@ class AudioEngine {
   void setVolume(uint8_t vol_percent);
   void setVolumeLR(uint8_t l_pct, uint8_t r_pct);
   void setMuted(bool muted);
+  void setSoftVolume(uint8_t vol_percent, bool muted);
   void setChannels(bool l_on, bool r_on, bool mono);
 
   void feedPCM(const uint8_t* data, size_t len_bytes);
@@ -82,6 +83,8 @@ class AudioEngine {
   void flush();
   void setPrefillConfig(uint32_t prefill_ms, uint32_t low_water_ms);
   uint32_t prefillMs() const { return prefill_ms_.load(std::memory_order_relaxed); }
+  void setStatsLogEnabled(bool enabled) { stats_log_enabled_.store(enabled, std::memory_order_relaxed); }
+  bool statsLogEnabled() const { return stats_log_enabled_.load(std::memory_order_relaxed); }
 
   bool isRunning() const { return running_; }
   /** True while `process()` is actively draining the ring to I2S — i.e. past
@@ -131,6 +134,8 @@ class AudioEngine {
   float volume_l_;
   float volume_r_;
   bool muted_;
+  float soft_volume_{1.f};
+  bool soft_muted_{false};
   bool l_on_;
   bool r_on_;
   bool mono_;
@@ -155,6 +160,7 @@ class AudioEngine {
    *  `producer_mutex_`. Writers still hold the mutex; the atomic just removes
    *  the data race on the unlocked read path. */
   std::atomic<bool> playing_;
+  std::atomic<bool> stats_log_enabled_{false};
   uint32_t underruns_;
   uint32_t overflows_;
   /** Counts only real `i2s_channel_write` errors (`ESP_ERR_*`), not benign DMA backpressure. */

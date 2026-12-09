@@ -4,7 +4,19 @@ Consolidated release and implementation history for the **ESP32-WROVER (4 MB Fla
 
 ---
 
-## `v0.2.1.1-wrover4mb-spotify` *(Newest)* — Spotify Connect Fixes, `4 s` Grace & Captive Portal Onboarding
+## `v0.2.2-wrover4mb` *(Newest)* — Volume Behavior, Protocol Sliders, Arbitrator Mixer, `[Audio] 1s log` & LED Card Cleanup
+
+- [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `20AA4454AE2079B561717D1DCF7B39BECF918C0271DA8FD6AC88208B3930C880`) — flash at offset `0x0` (`--baud 115200`).
+- **Hide Status LED Segment (`src/hal/boards/amped_wrover.h`):** Set `HAL_HAS_WS2812=0` (`led.present=false`), hiding the unused Status LED card on **Overview** and reclaiming flash/RMT resources (`factory` image `2,185,691` bytes).
+- **`AudioArbitrator` Mixer (`idf_audio_arbitrator.*`, `idf_config_manager.*`, `idf_api.cpp`, `idf_main.cpp`, `web/components/mixer.js`, `web/pages/overview.js`, `web/pages/mode.js`):** Added per-protocol mixer toggles (`AirPlay 1`, `DLNA`, `Spotify`) under Auto-Switch in **Overview** and **Mode** (`POST /api/autoswitch` `{ mixer }`), backed by PSRAM-stacked `dlna-ssdp` (`8192 B`) and lazy `dlna-mp3` loading (`~122 KB` free internal DRAM / `3.79 MB` free PSRAM at boot in `Network` mode). Also fixed `setEnabled(false)` to abort active AirPlay 1 sessions and added `restore_local_volume` hook on Snapclient restoration.
+- **Encoder & Master Volume Behavior (`idf_volume.{h,cpp}`, `audio_engine.*`, `components/spotify/Shim.cpp`, `idf_encoder.cpp`, `web/pages/audio.js`):** Added selectable **Software (Synced)** vs **Hardware (Master)** volume modes (`POST /api/volume/settings`, NVS `vol_mode`), `AudioEngine::setSoftVolume`, `cspot_set_volume` pushback, and `±3%` EC11 rotary detent integration via `volumeOnEncoderLive` / `volumeCommitMasterGanged`.
+- **Protocol Volumes & Initial Levels (`idf_api.cpp`, `idf_airplay.*`, `idf_spotify.*`, `idf_dlna.cpp`, `idf_snapclient.cpp`, `web/pages/audio.js`):** Added live protocol sliders (`Snapclient`, `AirPlay`, `Spotify Connect`, `DLNA` via `POST /api/volume/protocol`) and NVS-persisted initial levels (`Inherit Master` or `0–100%` on session start).
+- **UI-Switchable `[Audio] 1s log` (`audio_engine.*`, `idf_config_manager.*`, `idf_api.cpp`, `web/pages/logs.js`):** Periodic `[Audio]` stats logging defaults **OFF** (`audio_log` in NVS) and toggles live from **Logs** (`POST /api/audio-stats-log`), omitting S3-specific heartbeat LED text.
+- **Verified on Hardware (`COM4` ESP32-D0WD-V3 & `COM11` ESP32-D0WDQ6 rev v1.0):** Clean boots (`App version: 0.2.2-wrover4mb`, `led: no WS2812 on this build`) and `200 OK` across `/api/state`, `/api/audio-stats-log`, `/api/volume/settings`, `/api/volume/protocol`, `/api/autoswitch`, and Web UI SPA pages on `COM4`.
+
+---
+
+## `v0.2.1.1-wrover4mb-spotify` — Spotify Connect Fixes, `4 s` Grace & Captive Portal Onboarding
 
 - [`firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin`](../firmware/Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin) (`4,194,304` bytes, SHA-256 `16573905B79CB8BA5E64EC378A3D91AD4ED49675D056479819DDB51E1302173B`) — flash at offset `0x0` (`--baud 115200`).
 - **Spotify Connect (`cspot`):** Updated Zeroconf `getInfo` (`LoginBlob.cpp`) with `clientID`, `scope: "streaming"`, `version: "2.9.0"`, `resolverVersion: "1"`, `deviceType: "Speaker"`, `supported_capabilities: 1`, `aliases: []`, `supported_drm_media_formats: []`; fixed Zeroconf decode & `APWelcome` credential sync (`Shim.cpp`, `Session.cpp`, `AuthChallenges.cpp`), added `login5` retry backoff (`AccessKeyFetcher`), fixed stale `Spirc Notify` preemption & `Load` reset order (`SpircHandler`, `TrackPlayer`, `TrackQueue`), and added `callbacksMutex` to `MercurySession` (preserving Core 0 task pinning and `reconnect()` shutdown loop).

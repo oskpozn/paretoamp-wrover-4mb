@@ -36,6 +36,7 @@ inline bool usbAudioBegin(geelen::AudioEngine*, ConfigManager*, const char*) { r
 inline bool usbAudioMounted() { return false; }
 inline bool usbAudioStreaming() { return false; }
 inline uint32_t usbAudioHostRateHz() { return 0; }
+inline void usbAudioSetHostVolumePct(uint8_t, bool) {}
 #endif
 
 }  // namespace geelen_idf

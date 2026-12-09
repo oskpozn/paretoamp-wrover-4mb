@@ -81,6 +81,7 @@ enum class AudioSource : uint8_t {
 
 enum class HeadroomMode : uint8_t { Auto = 0, Manual = 1 };
 enum class StereoMode : uint8_t { Stereo = 0, Mono = 1 };
+enum class VolumeMode : uint8_t { Software = 0, Hardware = 1 };
 /** Louder TAS only. Amped is always Ganged (one software cascade; Core 1
  *  budget — do not add a second curve, see docs/eq.md). */
 enum class EqChannelMode : uint8_t { Ganged = 0, Split = 1 };
@@ -108,6 +109,11 @@ struct Config {
   uint8_t vol_l;
   uint8_t vol_r;
   bool muted;
+  VolumeMode volume_mode;
+  int8_t init_vol_snap;      // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_airplay;   // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_spotify;   // -1 = inherit master, 0..100 = fixed initial %
+  int8_t init_vol_dlna;      // -1 = inherit master, 0..100 = fixed initial %
   StereoMode stereo_mode;
   bool ch_l_on;
   bool ch_r_on;
@@ -137,8 +143,13 @@ struct Config {
 
   char dev_name[DEV_NAME_MAX];
   bool dlna_on;
-  bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA auto-switch (S3)
+  bool auto_switch_enabled;  // unified Snapcast <-> AirPlay/DLNA/Spotify auto-switch
+  bool arb_mix_airplay;      // AudioArbitrator mixer allows AirPlay 1
+  bool arb_mix_dlna;         // AudioArbitrator mixer allows DLNA
+  bool arb_mix_spotify;      // AudioArbitrator mixer allows Spotify Connect
+  bool arb_mix_snap;         // AudioArbitrator mixer flag (Snapcast is always active base on WROVER)
   bool voice_feedback;  // spoken SPIFFS prompts (mode / Wi‑Fi / BT)
+  bool audio_stats_log; // periodic 1 s [Audio] buf/underrun/dma_wait telemetry log
   WifiPsMode wifi_ps;   // Phase 5: Wi-Fi power-save selector
 };
 
@@ -158,6 +169,16 @@ class ConfigManager {
   void setVolume(uint8_t v);
   void setVolumeLR(uint8_t l, uint8_t r);
   void setMuted(bool muted);
+  VolumeMode getVolumeMode() const { return config_.volume_mode; }
+  void setVolumeMode(VolumeMode m);
+  int8_t getInitVolSnap() const { return config_.init_vol_snap; }
+  void setInitVolSnap(int8_t v);
+  int8_t getInitVolAirPlay() const { return config_.init_vol_airplay; }
+  void setInitVolAirPlay(int8_t v);
+  int8_t getInitVolSpotify() const { return config_.init_vol_spotify; }
+  void setInitVolSpotify(int8_t v);
+  int8_t getInitVolDlna() const { return config_.init_vol_dlna; }
+  void setInitVolDlna(int8_t v);
 
   // ---- Channels ---------------------------------------------------------
   StereoMode getStereoMode() const { return config_.stereo_mode; }
@@ -247,8 +268,20 @@ class ConfigManager {
   bool getAutoSwitchEnabled() const { return config_.auto_switch_enabled; }
   void setAutoSwitchEnabled(bool on);
 
+  bool getArbMixAirPlay() const { return config_.arb_mix_airplay; }
+  void setArbMixAirPlay(bool on);
+  bool getArbMixDlna() const { return config_.arb_mix_dlna; }
+  void setArbMixDlna(bool on);
+  bool getArbMixSpotify() const { return config_.arb_mix_spotify; }
+  void setArbMixSpotify(bool on);
+  bool getArbMixSnap() const { return config_.arb_mix_snap; }
+  void setArbMixSnap(bool on);
+
   bool getVoiceFeedbackEnabled() const { return config_.voice_feedback; }
   void setVoiceFeedbackEnabled(bool on);
+
+  bool getAudioStatsLogEnabled() const { return config_.audio_stats_log; }
+  void setAudioStatsLogEnabled(bool on);
 
   // Classic PIN for legacy PIN_REQ (SSP phones often never ask). Four digits.
   bool getBtPin(char* out, size_t max_len) const;

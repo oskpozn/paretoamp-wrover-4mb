@@ -62,10 +62,8 @@
 // Classic ESP32 has no USB PHY; the USB jack is a UART bridge.
 #define HAL_HAS_USB_AUDIO 0
 
-// ---- WS2812B (optional RGB, Sonocotta "RGB OUT") -------------------------
-// GPIO 12 is MTDI (strapping). Idle-low is safe at reset; init in app_main.
-// Strip is 5 V + GND + data; firmware only drives the data pin.
-#define HAL_HAS_WS2812  1
+// ---- WS2812B (disabled — hide Status LED card on Overview) ---------------
+#define HAL_HAS_WS2812  0
 #define HAL_PIN_WS2812  GPIO_NUM_12
 #ifndef HAL_WS2812_COUNT
 #define HAL_WS2812_COUNT 12

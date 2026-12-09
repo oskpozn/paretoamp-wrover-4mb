@@ -53,6 +53,11 @@ static const char* NVS_KEY_LEGACY_SPOTIFY = "spotify_js";
 static const char* NVS_KEY_VOL_L         = "vol_l";
 static const char* NVS_KEY_VOL_R         = "vol_r";
 static const char* NVS_KEY_MUTED         = "muted";
+static const char* NVS_KEY_VOL_MODE      = "vol_mode";
+static const char* NVS_KEY_INIT_SNAP     = "init_snap";
+static const char* NVS_KEY_INIT_AP       = "init_ap";
+static const char* NVS_KEY_INIT_SPOT     = "init_spot";
+static const char* NVS_KEY_INIT_DLNA     = "init_dlna";
 static const char* NVS_KEY_CH_MODE       = "ch_mode";
 static const char* NVS_KEY_CH_L_ON       = "ch_l_on";
 static const char* NVS_KEY_CH_R_ON       = "ch_r_on";
@@ -88,7 +93,12 @@ static const char* NVS_KEY_STA_MAC       = "sta_mac";
 static const char* NVS_KEY_BT_MAC        = "bt_mac";
 static const char* NVS_KEY_DLNA_ON       = "dlna_on";
 static const char* NVS_KEY_AUTO_SW       = "auto_sw";
+static const char* NVS_KEY_ARB_AP        = "arb_ap";
+static const char* NVS_KEY_ARB_DLNA      = "arb_dlna";
+static const char* NVS_KEY_ARB_SPOT      = "arb_spot";
+static const char* NVS_KEY_ARB_SNAP      = "arb_snap";
 static const char* NVS_KEY_VOICE_FB     = "voice_fb";
+static const char* NVS_KEY_AUDIO_LOG    = "audio_log";
 static const char* NVS_KEY_WIFI_PS      = "wifi_ps";
 static const char* NVS_KEY_TT_FREQ     = "tt_freq";
 static const char* NVS_KEY_TT_AMP      = "tt_amp";
@@ -220,6 +230,11 @@ void ConfigManager::loadDefaults() {
   config_.vol_l = VOLUME_DEFAULT;
   config_.vol_r = VOLUME_DEFAULT;
   config_.muted = false;
+  config_.volume_mode = VolumeMode::Software;
+  config_.init_vol_snap = -1;
+  config_.init_vol_airplay = -1;
+  config_.init_vol_spotify = -1;
+  config_.init_vol_dlna = -1;
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;
@@ -250,7 +265,12 @@ void ConfigManager::loadDefaults() {
   memset(bt_mac_, 0, sizeof(bt_mac_));
   config_.dlna_on = false;
   config_.auto_switch_enabled = true;
+  config_.arb_mix_airplay = true;
+  config_.arb_mix_dlna = true;
+  config_.arb_mix_spotify = true;
+  config_.arb_mix_snap = true;
   config_.voice_feedback = true;
+  config_.audio_stats_log = false;
   config_.wifi_ps = WifiPsMode::None;
 
   audio_source_ = kDefaultAudioSource;
@@ -336,6 +356,19 @@ bool ConfigManager::load() {
   if (nvs_get_u8(h, NVS_KEY_VOL_L, &tmp8) == ESP_OK) config_.vol_l = tmp8;
   if (nvs_get_u8(h, NVS_KEY_VOL_R, &tmp8) == ESP_OK) config_.vol_r = tmp8;
   config_.muted = nvsGetBool(h, NVS_KEY_MUTED, false);
+  if (nvs_get_u8(h, NVS_KEY_VOL_MODE, &tmp8) == ESP_OK && tmp8 <= 1u) {
+    config_.volume_mode = (VolumeMode)tmp8;
+  }
+  const auto load_init_vol = [&](const char* key, int8_t& out) {
+    uint8_t raw = 255;
+    if (nvs_get_u8(h, key, &raw) == ESP_OK) {
+      out = (raw <= VOLUME_MAX) ? (int8_t)raw : -1;
+    }
+  };
+  load_init_vol(NVS_KEY_INIT_SNAP, config_.init_vol_snap);
+  load_init_vol(NVS_KEY_INIT_AP, config_.init_vol_airplay);
+  load_init_vol(NVS_KEY_INIT_SPOT, config_.init_vol_spotify);
+  load_init_vol(NVS_KEY_INIT_DLNA, config_.init_vol_dlna);
 
   if (nvs_get_u8(h, NVS_KEY_CH_MODE, &tmp8) == ESP_OK)
     config_.stereo_mode = (tmp8 == 1) ? StereoMode::Mono : StereoMode::Stereo;
@@ -560,7 +593,12 @@ bool ConfigManager::load() {
 
   config_.dlna_on = nvsGetBool(h, NVS_KEY_DLNA_ON, false);
   config_.auto_switch_enabled = nvsGetBool(h, NVS_KEY_AUTO_SW, true);
+  config_.arb_mix_airplay = nvsGetBool(h, NVS_KEY_ARB_AP, true);
+  config_.arb_mix_dlna = nvsGetBool(h, NVS_KEY_ARB_DLNA, true);
+  config_.arb_mix_spotify = nvsGetBool(h, NVS_KEY_ARB_SPOT, true);
+  config_.arb_mix_snap = nvsGetBool(h, NVS_KEY_ARB_SNAP, true);
   config_.voice_feedback = nvsGetBool(h, NVS_KEY_VOICE_FB, true);
+  config_.audio_stats_log = nvsGetBool(h, NVS_KEY_AUDIO_LOG, false);
   if (nvs_get_u8(h, NVS_KEY_WIFI_PS, &tmp8) == ESP_OK && tmp8 <= 2u) {
     config_.wifi_ps = (WifiPsMode)tmp8;
   } else {
@@ -684,6 +722,14 @@ bool ConfigManager::save() {
     nvs_set_u8(h, NVS_KEY_VOL_L, config_.vol_l);
     nvs_set_u8(h, NVS_KEY_VOL_R, config_.vol_r);
     nvs_set_u8(h, NVS_KEY_MUTED, config_.muted ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_VOL_MODE, (uint8_t)config_.volume_mode);
+    const auto enc_init = [](int8_t v) -> uint8_t {
+      return (v >= 0 && v <= (int8_t)VOLUME_MAX) ? (uint8_t)v : 255u;
+    };
+    nvs_set_u8(h, NVS_KEY_INIT_SNAP, enc_init(config_.init_vol_snap));
+    nvs_set_u8(h, NVS_KEY_INIT_AP, enc_init(config_.init_vol_airplay));
+    nvs_set_u8(h, NVS_KEY_INIT_SPOT, enc_init(config_.init_vol_spotify));
+    nvs_set_u8(h, NVS_KEY_INIT_DLNA, enc_init(config_.init_vol_dlna));
     nvs_set_u8(h, NVS_KEY_CH_MODE, config_.stereo_mode == StereoMode::Mono ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_CH_L_ON, config_.ch_l_on ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_CH_R_ON, config_.ch_r_on ? 1 : 0);
@@ -722,7 +768,12 @@ bool ConfigManager::save() {
     }
     nvs_set_u8(h, NVS_KEY_DLNA_ON, config_.dlna_on ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_AUTO_SW, config_.auto_switch_enabled ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_AP, config_.arb_mix_airplay ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_DLNA, config_.arb_mix_dlna ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_SPOT, config_.arb_mix_spotify ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_ARB_SNAP, config_.arb_mix_snap ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_VOICE_FB, config_.voice_feedback ? 1 : 0);
+    nvs_set_u8(h, NVS_KEY_AUDIO_LOG, config_.audio_stats_log ? 1 : 0);
     nvs_set_u8(h, NVS_KEY_WIFI_PS, (uint8_t)config_.wifi_ps);
   }
   if (dm & D_TESTTONE) {
@@ -833,6 +884,33 @@ void ConfigManager::setVolumeLR(uint8_t l, uint8_t r) {
 
 void ConfigManager::setMuted(bool m) {
   config_.muted = m;
+  markDirtyAudio();
+}
+
+static int8_t sanitizeInitVol(int8_t v) {
+  if (v < 0) return -1;
+  if (v > (int8_t)VOLUME_MAX) return (int8_t)VOLUME_MAX;
+  return v;
+}
+
+void ConfigManager::setVolumeMode(VolumeMode m) {
+  config_.volume_mode = m;
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolSnap(int8_t v) {
+  config_.init_vol_snap = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolAirPlay(int8_t v) {
+  config_.init_vol_airplay = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolSpotify(int8_t v) {
+  config_.init_vol_spotify = sanitizeInitVol(v);
+  markDirtyAudio();
+}
+void ConfigManager::setInitVolDlna(int8_t v) {
+  config_.init_vol_dlna = sanitizeInitVol(v);
   markDirtyAudio();
 }
 
@@ -1124,8 +1202,33 @@ void ConfigManager::setAutoSwitchEnabled(bool on) {
   markDirtyNet();
 }
 
+void ConfigManager::setArbMixAirPlay(bool on) {
+  config_.arb_mix_airplay = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixDlna(bool on) {
+  config_.arb_mix_dlna = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixSpotify(bool on) {
+  config_.arb_mix_spotify = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setArbMixSnap(bool on) {
+  config_.arb_mix_snap = on;
+  markDirtyNet();
+}
+
 void ConfigManager::setVoiceFeedbackEnabled(bool on) {
   config_.voice_feedback = on;
+  markDirtyNet();
+}
+
+void ConfigManager::setAudioStatsLogEnabled(bool on) {
+  config_.audio_stats_log = on;
   markDirtyNet();
 }
 
@@ -1268,6 +1371,11 @@ void ConfigManager::resetAudio() {
   config_.vol_l = VOLUME_DEFAULT;
   config_.vol_r = VOLUME_DEFAULT;
   config_.muted = false;
+  config_.volume_mode = VolumeMode::Software;
+  config_.init_vol_snap = -1;
+  config_.init_vol_airplay = -1;
+  config_.init_vol_spotify = -1;
+  config_.init_vol_dlna = -1;
   config_.stereo_mode = StereoMode::Stereo;
   config_.ch_l_on = true;
   config_.ch_r_on = true;

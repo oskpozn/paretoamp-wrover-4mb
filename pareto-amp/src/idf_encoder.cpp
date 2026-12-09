@@ -14,6 +14,7 @@
 #include "idf_a2dp_sink.h"
 #include "idf_config_manager.h"
 #include "idf_led.h"
+#include "idf_volume.h"
 
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
@@ -70,9 +71,7 @@ uint8_t ganged_pct_from_cfg() {
 
 void persist_now(uint8_t pct, bool muted) {
   if (!s_cfg) return;
-  s_cfg->setVolume(pct);
-  s_cfg->setMuted(muted);
-  on_volume_changed();
+  volumeCommitMasterGanged(pct, muted);
 }
 
 void encoder_task(void*) {

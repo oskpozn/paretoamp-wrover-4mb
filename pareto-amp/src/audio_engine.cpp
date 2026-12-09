@@ -102,6 +102,8 @@ void AudioEngine::initBiquads() {
   volume_l_ = 1.f;
   volume_r_ = 1.f;
   muted_ = false;
+  soft_volume_ = 1.f;
+  soft_muted_ = false;
   l_on_ = true;
   r_on_ = true;
   mono_ = false;
@@ -297,6 +299,12 @@ void AudioEngine::setVolumeLR(uint8_t l_pct, uint8_t r_pct) {
 
 void AudioEngine::setMuted(bool muted) { muted_ = muted; }
 
+void AudioEngine::setSoftVolume(uint8_t vol_percent, bool muted) {
+  if (vol_percent > 100) vol_percent = 100;
+  soft_volume_ = vol_percent / 100.f;
+  soft_muted_ = muted;
+}
+
 void AudioEngine::setChannels(bool l_on, bool r_on, bool mono) {
   l_on_ = l_on;
   r_on_ = r_on;
@@ -352,11 +360,11 @@ __attribute__((optimize("O2")))
 #endif
 IRAM_ATTR void AudioEngine::processSamples(int16_t* buf, size_t num_frames) {
   const bool mono = mono_;
-  const bool muted = muted_;
+  const bool muted = muted_ || soft_muted_;
   const bool lon = l_on_;
   const bool ron = r_on_;
-  const float gL = muted ? 0.f : volume_l_;
-  const float gR = muted ? 0.f : volume_r_;
+  const float gL = muted ? 0.f : (volume_l_ * soft_volume_);
+  const float gR = muted ? 0.f : (volume_r_ * soft_volume_);
   const float hr = headroom_linear_;
 
   if (num_frames > 128) num_frames = 128;
@@ -673,23 +681,19 @@ bool AudioEngine::process() {
 
   unsigned long now = nowMs();
   if (now - last_stats_ms_ >= 1000) {
-    size_t fill2 = ringFillSamples() / 2;
     const uint64_t blocked_now = i2s_blocked_us_total_;
     const uint64_t blocked_delta = blocked_now - last_stats_blocked_us_;
     const unsigned long elapsed_ms = now - last_stats_ms_;
-    // dma_wait=% ≈ fraction of wall time the audio task spent inside i2s_channel_write.
-    // With portMAX_DELAY that is almost all "blocked until DMA has room" — i.e. the
-    // hardware clock pacing realtime output. High values (~60–80%) are normal and
-    // mean the task is *not* busy-spinning between chunks. Math: blocked_us/(elapsed_ms*10).
-    // Amped software 10-band PEQ often reports ~12–20% — that is compute-bound,
-    // not healthy slack. Do not add a second software curve (docs/eq.md).
-    const unsigned blocked_pct =
-      elapsed_ms > 0 ? (unsigned)(blocked_delta / (10ULL * (uint64_t)elapsed_ms)) : 0;
     last_stats_blocked_us_ = blocked_now;
-    logf("[Audio] buf=%u/%u underruns=%lu overflows=%lu i2s_err=%lu dma_wait=%u%%",
-         (unsigned)fill2, (unsigned)RING_BUF_SAMPLES, (unsigned long)underruns_,
-         (unsigned long)overflows_, (unsigned long)i2s_tx_errors_, blocked_pct);
     last_stats_ms_ = now;
+    if (stats_log_enabled_.load(std::memory_order_relaxed)) {
+      size_t fill2 = ringFillSamples() / 2;
+      const unsigned blocked_pct =
+        elapsed_ms > 0 ? (unsigned)(blocked_delta / (10ULL * (uint64_t)elapsed_ms)) : 0;
+      logf("[Audio] buf=%u/%u underruns=%lu overflows=%lu i2s_err=%lu dma_wait=%u%%",
+           (unsigned)fill2, (unsigned)RING_BUF_SAMPLES, (unsigned long)underruns_,
+           (unsigned long)overflows_, (unsigned long)i2s_tx_errors_, blocked_pct);
+    }
   }
   return true;
 }

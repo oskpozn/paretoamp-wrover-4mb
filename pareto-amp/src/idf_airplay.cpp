@@ -10,6 +10,7 @@
 #include "idf_audio_arbitrator.h"
 #include "idf_config_manager.h"
 #include "idf_events.h"
+#include "idf_volume.h"
 #include "idf_identity.h"
 #include "idf_led.h"
 #include "idf_mdns.h"
@@ -84,6 +85,7 @@ std::atomic<bool> s_running{false};
 std::atomic<bool> s_enabled{true};
 std::atomic<bool> s_wifi_up{false};
 std::atomic<bool> s_session_active{false};
+std::atomic<bool> s_ap_vol_inited{false};
 std::atomic<bool> s_sync_gate_armed{true};
 std::atomic<uint32_t> s_flush_gen{0};
 
@@ -173,6 +175,8 @@ bool on_raop_cmd(raop_event_t event, ...) {
       s_flush_gen.fetch_add(1, std::memory_order_release);
       s_sync_gate_armed.store(true, std::memory_order_release);
       s_session_active.store(true, std::memory_order_release);
+      const bool first_init = !s_ap_vol_inited.exchange(true, std::memory_order_acq_rel);
+      volumeOnProtocolSessionStart(VolProto::AirPlay, first_init);
       if (s_engine && !arbitrator().isActive()) {
         s_engine->setPrefillConfig(kAirplayPrefillMs, kAirplayLowWaterMs);
         if (!voiceFeedbackActive()) s_engine->flush();
@@ -206,6 +210,7 @@ bool on_raop_cmd(raop_event_t event, ...) {
       s_flush_gen.fetch_add(1, std::memory_order_release);
       s_sync_gate_armed.store(true, std::memory_order_release);
       if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
+        s_ap_vol_inited.store(false, std::memory_order_release);
         if (arbitrator().isActive()) {
           arbitrator().releaseOwnership(ArbOwner::AirPlay);
         } else if (s_engine) {
@@ -221,6 +226,7 @@ bool on_raop_cmd(raop_event_t event, ...) {
       s_sync_gate_armed.store(true, std::memory_order_release);
       if (s_raop) raop_abort(s_raop);
       if (s_session_active.exchange(false, std::memory_order_acq_rel)) {
+        s_ap_vol_inited.store(false, std::memory_order_release);
         if (arbitrator().isActive()) {
           arbitrator().releaseOwnership(ArbOwner::AirPlay);
         } else if (s_engine) {
@@ -232,22 +238,15 @@ bool on_raop_cmd(raop_event_t event, ...) {
 
     case RAOP_VOLUME: {
       double db = va_arg(args, double);
-      if (s_engine && (!arbitrator().isActive() || arbitrator().canFeed(ArbOwner::AirPlay))) {
+      if (s_engine) {
+        s_ap_vol_inited.store(true, std::memory_order_release);
+        const bool is_active = (!arbitrator().isActive() || arbitrator().canFeed(ArbOwner::AirPlay));
         if (db <= -144.0) {
-          s_engine->setMuted(true);
-          if (geelen_hal::dacHasHwVolume()) geelen_hal::dacSetVolume(0);
-          ledShowVolume(0, true);
+          volumeOnProtocolRemote(VolProto::AirPlay, 0, true, is_active);
           ESP_LOGI(TAG, "RAOP_VOLUME: muted (db=%.2f)", db);
         } else {
           uint8_t pct = map_raop_db_to_pct(db);
-          s_engine->setMuted(false);
-          if (geelen_hal::dacHasHwVolume()) {
-            s_engine->setVolumeLR(100, 100);
-            geelen_hal::dacSetVolume(pct);
-          } else {
-            s_engine->setVolume(pct);
-          }
-          ledShowVolume(pct, false);
+          volumeOnProtocolRemote(VolProto::AirPlay, pct, false, is_active);
           ESP_LOGI(TAG, "RAOP_VOLUME: db=%.2f -> %u%%", db, (unsigned)pct);
         }
       }
@@ -491,6 +490,7 @@ void airplaySetEnabled(bool enabled) {
   s_enabled.store(enabled, std::memory_order_release);
   if (!enabled) {
     s_session_active.store(false, std::memory_order_release);
+    s_ap_vol_inited.store(false, std::memory_order_release);
     stage_clear();
     s_flush_gen.fetch_add(1, std::memory_order_release);
     s_sync_gate_armed.store(true, std::memory_order_release);
@@ -501,11 +501,17 @@ void airplaySetEnabled(bool enabled) {
 
 void airplayStopSession() {
   s_session_active.store(false, std::memory_order_release);
+  s_ap_vol_inited.store(false, std::memory_order_release);
   stage_clear();
   s_flush_gen.fetch_add(1, std::memory_order_release);
   s_sync_gate_armed.store(true, std::memory_order_release);
   if (s_raop) raop_abort(s_raop);
   if (s_stage_sem) xSemaphoreGive(s_stage_sem);
+}
+
+void airplaySetRemoteVolumePct(uint8_t /*pct*/) {
+  // AirPlay 1 (RAOP) only receives client RTSP SET_PARAMETER volume; local gain
+  // stays managed via AudioEngine/VolumeCoordinator.
 }
 
 }  // namespace geelen_idf

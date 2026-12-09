@@ -40,8 +40,10 @@ struct ArbHooks {
   void (*stop_airplay_session)() = nullptr;
   void (*set_airplay_enabled)(bool en) = nullptr;
   void (*stop_dlna_playback)() = nullptr;
+  void (*set_dlna_enabled)(bool en) = nullptr;
   void (*stop_spotify_session)() = nullptr;
   void (*set_spotify_enabled)(bool en) = nullptr;
+  void (*restore_local_volume)() = nullptr;
 };
 
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
@@ -53,6 +55,7 @@ class AudioArbitrator {
 
   void setEnabled(bool en);
   bool isEnabled() const;
+  void applyMixer(bool airplay, bool dlna, bool spotify, bool snapclient);
 
   bool requestOwnership(ArbOwner requester);
   void releaseOwnership(ArbOwner releaser);
@@ -75,6 +78,7 @@ class AudioArbitrator {
   bool isActive() const { return false; }
   void setEnabled(bool) {}
   bool isEnabled() const { return false; }
+  void applyMixer(bool, bool, bool, bool) {}
   bool requestOwnership(ArbOwner r) { return r == ArbOwner::Snapclient; }
   void releaseOwnership(ArbOwner) {}
   bool canFeed(ArbOwner) const { return true; }

@@ -4,7 +4,7 @@ Full merged factory image (bootloader + 4 MB partition table + `factory` app + S
 
 | File | Size | SHA-256 | Release |
 | --- | --- | --- | --- |
-| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `16573905B79CB8BA5E64EC378A3D91AD4ED49675D056479819DDB51E1302173B` | `v0.2.1.1-wrover4mb-spotify` *(newest)* |
+| `Wrover-4mb-Autoswitch-DLNA-Airplay-spotify.bin` | `4,194,304` bytes | `20AA4454AE2079B561717D1DCF7B39BECF918C0271DA8FD6AC88208B3930C880` | `v0.2.2-wrover4mb` *(newest)*: `VolumeMode` (Software/Hardware) + protocol initial/live sliders, `AudioArbitrator` mixer (`AirPlay 1` / `DLNA` / `Spotify`), UI `[Audio] 1s log` toggle, `HAL_HAS_WS2812=0` (Status LED card hidden) |
 
 ## Flashing (from `0x0`)
 

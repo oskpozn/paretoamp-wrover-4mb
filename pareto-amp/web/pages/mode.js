@@ -18,6 +18,7 @@
 
 import { html, useEffect, useState } from "/vendor/htm-preact.mjs";
 import { IcoHeadphones, IcoCast, IcoTv, IcoFlask, IcoUsb, IcoAirPlay, IcoSpotify } from "/icons.js";
+import { MixerRow } from "/components/mixer.js";
 
 // Static descriptor. `configure()` returns the inline settings subtree for
 // each mode so the card renderer stays declarative.
@@ -83,7 +84,7 @@ const MODES = [
   },
 ];
 
-function SnapcastSettings({ state, onSave, onToggleAutoSwitch, busy }) {
+function SnapcastSettings({ state, onSave, onToggleAutoSwitch, api, toast, busy }) {
   const [host, setHost] = useState("");
   const [port, setPort] = useState(1704);
   const [dirty, setDirty] = useState(false);
@@ -100,7 +101,7 @@ function SnapcastSettings({ state, onSave, onToggleAutoSwitch, busy }) {
         ? html`
           <div style="margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line);">
             <div style="display:flex; align-items:center; justify-content:space-between; gap: var(--sp-3); margin-bottom: var(--sp-2);">
-              <span class="field__label" style="margin:0">Auto-switch (AirPlay 1 & Spotify)</span>
+              <span class="field__label" style="margin:0">Auto-switch (AirPlay 1 / DLNA / Spotify)</span>
               ${state.active_owner
                 ? html`<span class=${"pill " + (state.active_owner === "airplay" || state.active_owner === "dlna" || state.active_owner === "spotify" ? "pill--ok" : state.active_owner === "grace" ? "pill--warn" : "")}>
                     ${state.active_owner}
@@ -119,6 +120,9 @@ function SnapcastSettings({ state, onSave, onToggleAutoSwitch, busy }) {
               </span>
               <span>Take over in-place from Snapcast without rebooting</span>
             </label>
+            ${state.auto_switch !== false
+              ? html`<${MixerRow} state=${state} includeSnap=${false} api=${api} toast=${toast} disabled=${busy} />`
+              : ""}
           </div>`
         : ""}
       <div class="field">
@@ -344,7 +348,7 @@ export default function Mode({ api, toast }) {
               </button>
             </div>
             ${m.id === "snapclient"
-              ? html`<${SnapcastSettings} state=${state} onSave=${saveSnapcast} onToggleAutoSwitch=${toggleAutoSwitch} busy=${busy} />`
+              ? html`<${SnapcastSettings} state=${state} onSave=${saveSnapcast} onToggleAutoSwitch=${toggleAutoSwitch} api=${api} toast=${toast} busy=${busy} />`
               : ""}
             ${m.id === "dlna"
               ? html`<${DlnaSettings} state=${state} onSave=${saveDlna} busy=${busy} />`

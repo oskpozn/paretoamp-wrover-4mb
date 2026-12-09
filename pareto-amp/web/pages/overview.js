@@ -16,6 +16,7 @@
 // flight we skip the tick.
 
 import { html, useEffect, useState, useRef } from "/vendor/htm-preact.mjs";
+import { MixerRow } from "/components/mixer.js";
 
 // 3 s is "live enough" for heap / RSSI / CPU while still costing the device
 // ~20 % of what the original 1 Hz poll did. The page only mounts when the
@@ -368,7 +369,7 @@ export default function Overview({ api, navigate, toast }) {
                         ? "DLNA active"
                         : state.active_owner === "spotify"
                           ? "Spotify active"
-                          : "Grace wait (8 s)"}
+                          : "Grace wait (4 s)"}
                 </span>`
               : ""}
           </div>
@@ -395,8 +396,11 @@ export default function Overview({ api, navigate, toast }) {
                   />
                   <span class="switch__slider"></span>
                 </span>
-                <span>Auto-switch from Snapclient to AirPlay or Spotify</span>
-              </label>`
+                <span>Auto-switch (AirPlay 1 / DLNA / Spotify)</span>
+              </label>
+              ${state.auto_switch !== false
+                ? html`<${MixerRow} state=${state} includeSnap=${false} api=${api} toast=${toast} />`
+                : ""}`
             : ""}
         </div>`
       : ""}
